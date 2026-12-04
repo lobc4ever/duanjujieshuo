@@ -242,4 +242,7 @@ def snapshot(db, pid):
     summary = analysis_summary(db, pid)
     if summary is not None:
         result["analysis"] = summary
+    last_story = db.execute("SELECT body FROM events WHERE project=? AND json_extract(body,'$.stage')='compose' ORDER BY seq DESC LIMIT 1", (pid,)).fetchone()
+    result["story"] = dict(diagnostics=result["draft"].get("diagnostics"),
+                           last_event=json.loads(last_story[0]) if last_story else None)
     return result

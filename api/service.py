@@ -31,6 +31,7 @@ from analysis.vision import (
 )
 from api.drafts import Edit, Strict, apply
 from api.music import router as music_router
+from timeline.api import SpeechSettings, router as timeline_router
 from api.store import (Problem, artifact_rows, current_draft, digest, encode, enqueue, event, home,
                        initialize, job_view, origin, project, revision, save_draft, snapshot, token, tx, uid)
 
@@ -64,6 +65,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Duanju", version="1", lifespan=lifespan)
+app.include_router(timeline_router)
 app.include_router(music_router)
 
 
@@ -309,6 +311,8 @@ class Create(Strict):
     outro_path: str | None = None
     voice_files: dict[Annotated[str, Field(pattern=r"^voice-[a-zA-Z0-9_-]{1,64}$")], str] = Field(default_factory=dict)
     auto_analyze: bool = False
+    auto_draft: bool = False
+    tts: SpeechSettings | None = None
     analysis_options: dict = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -329,6 +333,10 @@ def create(body: Create):
         excluded.add("voice_files")
     if not body.auto_analyze:
         excluded.add("auto_analyze")
+    if not body.auto_draft:
+        excluded.add("auto_draft")
+    if body.tts is None:
+        excluded.add("tts")
     if not body.analysis_options:
         excluded.add("analysis_options")
     hashed = digest(body.model_dump(exclude=excluded))
@@ -348,7 +356,7 @@ def create(body: Create):
             db.execute("INSERT INTO revisions VALUES(?,0,?)", (pid, encode(draft)))
             inputs = dict(source=body.source.model_dump(exclude_none=True), voice_files=body.voice_files,
                           outro_path=body.outro_path)
-            if body.auto_analyze:
+            if body.auto_analyze or body.auto_draft:
                 inputs["auto_analyze"] = True
                 inputs["analysis_options"] = body.analysis_options
             enqueue(db, pid, "import", 0, inputs, jid)
@@ -413,7 +421,13 @@ def edit(pid: str, body: Edit):
         updated["assets"].extend(a for a in draft["assets"] if a.get("kind") == "bgm")
         if any(a["kind"] == "outro" for a in media):
             updated["outro"] = {"asset_id": "outro", "audio": "keep"}
+        if updated.get("generation"):
+            from timeline.diagnostics import diagnose
+            updated["diagnostics"] = diagnose(updated)
         save_draft(db, pid, updated)
+        if updated.get("generation") and any(s["mode"] == "narration" and not s.get("voice_asset_id") for s in updated["segments"]):
+            from timeline.jobs import queue_voice
+            return {**updated, "job_id": queue_voice(db, pid, updated)}
         return updated
 
 
@@ -568,7 +582,11 @@ def analysis_frame(pid: str, frame_id: str):
 
 @app.post("/projects/{pid}/vision/next")
 def vision_next_route(pid: str):
-    return vision_next(pid)
+    result = vision_next(pid)
+    if result.get("state") == "complete":
+        from timeline.jobs import maybe_auto_compose
+        result["compose"] = maybe_auto_compose(pid)
+    return result
 
 
 @app.post("/projects/{pid}/vision/frames")
@@ -585,7 +603,11 @@ def vision_frames_route(pid: str, body: VisionFramesRequest):
 
 @app.post("/projects/{pid}/vision/submit")
 def vision_submit_route(pid: str, body: VisionSubmitRequest):
-    return vision_submit(pid, body.model_dump())
+    result = vision_submit(pid, body.model_dump())
+    if result.get("all_batches_complete"):
+        from timeline.jobs import maybe_auto_compose
+        result["compose"] = maybe_auto_compose(pid)
+    return result
 
 
 @app.post("/projects/{pid}/vision/report")

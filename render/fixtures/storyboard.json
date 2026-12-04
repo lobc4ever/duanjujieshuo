@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "revision": 7,
+  "canvas_asset_id": "ep1",
+  "render": {"fps": 25, "max_edge": 320, "preview_edge": 160, "font": "Microsoft YaHei"},
+  "assets": {
+    "ep1": {"path": "assets/episode-1.mp4"},
+    "ep2": {"path": "assets/episode-2.mp4"},
+    "voice1": {"path": "assets/voice-1.wav"},
+    "voice2": {"path": "assets/voice-2.wav"},
+    "track": {"path": "assets/music.wav"},
+    "end": {"path": "assets/outro.mp4"}
+  },
+  "bgm": {"asset_id": "track", "offset_ms": 200, "fade_in_ms": 200, "fade_out_ms": 800},
+  "segments": [
+    {"segment_id": "opening", "mode": "original", "asset_id": "ep1", "source_in_ms": 2200, "source_out_ms": 8800,
+     "boxes": [{"start_ms": 0, "end_ms": 6600, "rect": [0.1, 0.62, 0.8, 0.12]}]},
+    {"segment_id": "clue", "mode": "narration", "asset_id": "ep1", "source_in_ms": 2200, "source_out_ms": 134200,
+     "voice_asset_id": "voice1", "source_gain_db": -36,
+     "boxes": [
+       {"start_ms": 0, "end_ms": 8000, "rect": [0.10, 0.62, 0.8, 0.12]},
+       {"start_ms": 0, "end_ms": 8000, "rect": [0.10, 0.77, 0.8, 0.12]},
+       {"start_ms": 8000, "end_ms": 13000, "rect": [0.18, 0.16, 0.64, 0.16]}
+     ],
+     "cues": [
+       {"start_ms": 1000, "end_ms": 4000, "text": "她在原处看到了第二行字。"},
+       {"start_ms": 8500, "end_ms": 11500, "text": "线索移到了上方。"}
+     ]},
+    {"segment_id": "reaction", "mode": "original", "asset_id": "ep1", "source_in_ms": 10000, "source_out_ms": 65000},
+    {"segment_id": "suspense", "mode": "narration", "asset_id": "ep2", "source_in_ms": 0, "source_out_ms": 124400,
+     "voice_asset_id": "voice2", "boxes": [],
+     "cues": [
+       {"start_ms": 1200, "end_ms": 4200, "text": "这一集换成了竖画幅。"},
+       {"start_ms": 119000, "end_ms": 122000, "text": "最后的提示，藏在片尾之前。"}
+     ]}
+  ],
+  "outro": {"asset_id": "end", "audio": "keep"}
+}

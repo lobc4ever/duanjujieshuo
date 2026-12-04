@@ -92,6 +92,12 @@ def initialize():
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,
             project TEXT REFERENCES projects, body TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS event_stream ON events(project,seq);
+        CREATE TABLE IF NOT EXISTS music_tracks(
+            sha256 TEXT PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+            loudness_lufs REAL NOT NULL, usable_start_ms INTEGER NOT NULL, usable_end_ms INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS music_categories(
+            category TEXT NOT NULL, sha256 TEXT NOT NULL REFERENCES music_tracks,
+            PRIMARY KEY(category,sha256));
         """)
         db.execute("INSERT OR IGNORE INTO settings VALUES ('token',?)", (secrets.token_urlsafe(32),))
     finally:
@@ -115,6 +121,20 @@ def revision(db, pid, rev):
     if not row:
         raise Problem(404, "REVISION_NOT_FOUND")
     return json.loads(row[0])
+
+
+def current_draft(db, pid, base_rev):
+    current = project(db, pid)["revision"]
+    if current != base_rev:
+        raise Problem(409, "REVISION_CONFLICT", current_revision=current)
+    return revision(db, pid, current)
+
+
+def save_draft(db, pid, draft):
+    rev = draft["revision"]
+    db.execute("INSERT INTO revisions VALUES(?,?,?)", (pid, rev, encode(draft)))
+    db.execute("UPDATE projects SET revision=? WHERE id=?", (rev, pid))
+    event(db, pid, "draft", "saved", revision=rev)
 
 
 def event(db, pid, stage, state, **fields):

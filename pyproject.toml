@@ -14,9 +14,11 @@ duanju = "cli.main:main"
 
 [project.entry-points."duanju.jobs.v1"]
 export = "worker.export:render_job"
+mix_preview = "worker.export:render_job"
 
 [tool.setuptools]
 packages = ["cli", "api", "worker", "render", "render.fixtures"]
 
 [tool.setuptools.package-data]
 "render.fixtures" = ["storyboard.json", "speak.ps1"]
+"api" = ["static/music.html", "static/music.css", "static/music.js"]

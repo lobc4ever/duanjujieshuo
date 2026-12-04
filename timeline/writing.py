@@ -58,6 +58,63 @@ def write_event(event, style):
     return lead + plain, list(dict.fromkeys([plain, parts[0]]))
 
 
+def prerequisite_closure(events, seeds):
+    """Follow narrative dependencies, not every event before a source timestamp."""
+    by_id = {e["event_id"]: e for e in events}
+    ranks = {e["event_id"]: i for i, e in enumerate(events)}
+    included, pending = set(), list(seeds)
+    while pending:
+        eid = pending.pop()
+        if eid in included:
+            continue
+        ev = by_id.get(eid)
+        if ev is None:
+            raise Problem(422, "MISSING_PREREQUISITE", event_ids=[eid])
+        for dependency in ev.get("prerequisite_event_ids", []):
+            if dependency not in by_id:
+                raise Problem(422, "MISSING_PREREQUISITE", event_id=eid, event_ids=[dependency])
+            if ranks[dependency] >= ranks[eid]:
+                raise Problem(422, "STORY_ORDER", event_id=eid, prerequisite_event_id=dependency)
+            pending.append(dependency)
+        included.add(eid)
+    return included
+
+
+def select_story(events, end, outro_ms):
+    prefix = events[:end + 1]
+    required = prerequisite_closure(prefix, [prefix[0]["event_id"], prefix[-1]["event_id"]])
+    body = [e for e in prefix[1:-1] if e["event_id"] in required]
+    # A sparse dependency graph may omit the body-original requirement. Add one
+    # eligible reaction/dialogue plus its own prerequisites, never a bare clip.
+    originals = body or prefix[1:-1]
+    choices = []
+    for original in originals:
+        selected = required | prerequisite_closure(prefix, [original["event_id"]])
+        total = outro_ms + sum(e["source_out_ms"]-e["source_in_ms"] for e in prefix if e["event_id"] in selected)
+        choices.append((max(total-527956, 0), not original.get("has_dialogue"),
+                        -original.get("scores", {}).get("conflict", 0), total, original["event_id"], selected))
+    _, _, _, total, original_id, selected = min(choices, key=lambda c: c[:5])
+    # If the complete main line is too short, bring back evidenced context with
+    # its dependency closure. Do not retain an oversized independent subplot.
+    while total < 132044:
+        additions = []
+        for ev in prefix[1:-1]:
+            if ev["event_id"] in selected or ev.get("needs_review"):
+                continue
+            extra = prerequisite_closure(prefix, [ev["event_id"]]) - selected
+            length = sum(e["source_out_ms"]-e["source_in_ms"] for e in prefix if e["event_id"] in extra)
+            if total + length <= 527956:
+                additions.append((max(132044-total-length, 0),
+                                  -ev.get("scores", {}).get("mainline_relevance", 0),
+                                  length, ev["event_id"], extra))
+        if not additions:
+            break
+        _, _, length, _, extra = min(additions, key=lambda c: c[:4])
+        selected |= extra
+        total += length
+    return [ev for ev in prefix if ev["event_id"] in selected], original_id, total
+
+
 def automatic_plan(ledger, style, outro_ms):
     if style not in PRESETS:
         raise Problem(422, "CUSTOM_WRITER_REQUIRED", style=style,
@@ -66,24 +123,19 @@ def automatic_plan(ledger, style, outro_ms):
     if not events or events[0]["episode"] != 1 or events[0]["source_in_ms"] != 0:
         raise Problem(422, "FIRST_EPISODE_OPENING_REQUIRED")
     candidates = []
-    total = outro_ms
     for i, ev in enumerate(events):
-        total += ev["source_out_ms"] - ev["source_in_ms"]
         if i >= 2 and ev.get("unresolved_question") and not ev.get("needs_review"):
+            selected, original_id, total = select_story(events, i, outro_ms)
             # Prefer a complete natural storyline in range; then the nearest candidate.
             distance = max(132044 - total, total - 527956, 0)
-            candidates.append((distance, -float(ev.get("scores", {}).get("total", 0)), -i, i))
+            candidates.append((distance, -float(ev.get("scores", {}).get("total", 0)), -i, selected, original_id))
     if not candidates:
         raise Problem(422, "CLIFFHANGER_EVIDENCE_REQUIRED", next_action="回看原片，在读帧记录中补充有证据的未决问题。")
-    end = min(candidates)[-1]
-    selected = events[:end + 1]
-    body = selected[1:-1]
-    originals = [ev for ev in body if ev.get("has_dialogue")]
-    original = max(originals or body, key=lambda e: e.get("scores", {}).get("conflict", 0))
+    _, _, _, selected, original_id = min(candidates, key=lambda c: c[:3])
     segments = []
     for i, ev in enumerate(selected):
-        role = "opening" if i == 0 else "cliffhanger" if i == end else "body"
-        mode = "original" if role == "opening" or ev == original else "narration"
+        role = "opening" if i == 0 else "cliffhanger" if i == len(selected)-1 else "body"
+        mode = "original" if role == "opening" or ev["event_id"] == original_id else "narration"
         text, shorter = ("", []) if mode == "original" else write_event(ev, style)
         segments.append(WrittenSegment(segment_id="s-" + ev["event_id"], event_id=ev["event_id"],
                          mode=mode, role=role, text=text, shorter_texts=shorter,

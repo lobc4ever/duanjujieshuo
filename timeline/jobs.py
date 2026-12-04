@@ -7,7 +7,8 @@ from api.store import (Problem, artifact_rows, current_draft, digest, encode, en
 from analysis.vision import analysis_summary, get_analysis_evidence
 from timeline.diagnostics import diagnose, outro_duration
 from timeline.speech import WindowsSpeech, segment_voice
-from timeline.writing import (WrittenPlan, automatic_plan, evidence_snapshot, ledger_hash, resolve_plan)
+from timeline.writing import (WrittenPlan, automatic_plan, evidence_snapshot, ledger_hash,
+                              ordered_events, prerequisite_closure, resolve_plan)
 
 
 def media_assets(db, pid, draft):
@@ -55,7 +56,7 @@ def start_compose(pid, base_rev, plan=None, style=None, tts=None):
                     s["text"], s["text_origin"] = prior["text"], "manual"
             draft["segments"] = segments
             draft["config"]["style"] = selected.style
-            draft["generation"] = dict(version=1, writer="caller" if plan else "evidence-extractive-v1",
+            draft["generation"] = dict(version=1, writer="caller" if plan else "evidence-extractive-v2",
                                         evidence_hash=ledger_hash(ledger), evidence=evidence_snapshot(ledger),
                                         cliffhanger_event_id=selected.cliffhanger_event_id,
                                         editorial_review_required=bool(plan))
@@ -139,7 +140,7 @@ def voice_job(ctx, payload):
         published.append((aid, voice))
     draft["assets"] = list(assets.values())
     # Only use known sentence/action ends to shorten excessive automatic picture holds.
-    if ctx.kind == "compose":
+    if ctx.kind == "compose" and repair is None:
         converge_cuts(draft)
     draft.update(parent_revision=payload["base_rev"], revision=payload["base_rev"]+1, voice_job_id=ctx.job_id)
     draft["diagnostics"] = diagnose(draft)
@@ -175,7 +176,8 @@ def voice_job(ctx, payload):
 def converge_cuts(draft):
     from analysis.events import segment_boxes_for_interval
     ledger = draft.get("generation", {}).get("evidence", {})
-    # Underlength drafts already contain the complete prerequisite prefix: no invented padding.
+    prune_subplots(draft)
+    # Underlength drafts have exhausted the selected evidence: no invented padding.
     for _ in range(2):
         report = diagnose(draft)
         if report["joined_ms"] <= 527956:
@@ -192,3 +194,41 @@ def converge_cuts(draft):
                 s["boxes"] = segment_boxes_for_interval(ledger.get("subtitle_tracks", []), s["asset_id"], s["source_in_ms"], s["source_out_ms"])
             if diagnose(draft)["joined_ms"] <= 527956:
                 break
+
+
+def prune_subplots(draft):
+    """Repair oversized automatic drafts without removing editorial decisions.
+
+    Needed events include the cliffhanger's transitive prerequisites and every
+    original/manual segment. Dependent optional segments leave together.
+    """
+    generation = draft.get("generation", {})
+    if not generation.get("writer", "").startswith("evidence-extractive"):
+        return
+    ledger = generation["evidence"]
+    seeds = {eid for s in draft["segments"]
+             if s["role"] != "body" or s["mode"] == "original" or s.get("text_origin") == "manual"
+             for eid in s.get("event_ids", [])}
+    protected = prerequisite_closure(ordered_events(ledger), seeds)
+    while diagnose(draft)["joined_ms"] > 527956:
+        segments = draft["segments"]
+        optional = [s for s in segments if s.get("event_ids") and not protected.intersection(s["event_ids"])]
+        choices = []
+        for candidate in optional:
+            dropping = set(candidate["event_ids"])
+            while True:
+                dependents = {eid for s in optional if dropping.intersection(s.get("prerequisite_event_ids", [])) for eid in s["event_ids"]}
+                if dependents <= dropping:
+                    break
+                dropping |= dependents
+            removed = [s for s in optional if dropping.intersection(s["event_ids"])]
+            length = sum(s["source_out_ms"]-s["source_in_ms"] for s in removed)
+            remaining = diagnose(draft)["joined_ms"] - length
+            if remaining >= 132044:
+                choices.append((max(remaining-527956, 0), length, candidate["segment_id"], removed))
+        if not choices:
+            break
+        removed = min(choices, key=lambda c: c[:3])[-1]
+        removed_ids = {s["segment_id"] for s in removed}
+        draft["segments"] = [s for s in segments if s["segment_id"] not in removed_ids]
+        generation.setdefault("omitted_segment_ids", []).extend(s["segment_id"] for s in removed)

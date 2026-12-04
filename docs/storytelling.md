@@ -70,11 +70,17 @@ duanju compose PROJECT --base-rev N --input plan.json --wait --json
 
 ## 时长、字幕、缓存与并发
 
-- 先扣尾帧，按完整的前置事件序列选择最接近 132–528 秒拼接范围的悬念。
+- 先扣尾帧，对每个悬念沿 `prerequisite_event_ids` 反查全部必要铺垫，再补齐
+  首集开场与正文原片，选择最接近 132–528 秒拼接范围的主线。时间上位于悬念
+  之前、但没有被主线依赖的独立支线不会自动全部入选；主线过短时才按预算补回
+  带完整依赖的有证据上下文。
   保留 44 ms 编码边界余量，最终仍以渲染器 ffprobe 120–480 秒实测为准。
 - 先合成后判断语音是否放得下。自动文案可用调用方提供的短稿（或抽取式短稿）
   最多重写两次；人工文案永不自动改写。超长报告段 ID、`adjust_ms/seconds`。
-- 全片过长时仅在同事件已知的 ASR/OCR 句末收缩自动段，最多两轮；已经包含完整
+- 配音后复算若仍过长，旧版自动草稿可先移除未被主线依赖的支线（含依赖它的
+  可选段），原声、悬念、人工改词及其必要依赖保持不变；移除后不能跌破最短时长。
+  调用方明确提交的分镜不会被自动删段。随后仅在同事件已知的 ASR/OCR 句末
+  收缩自动段，最多两轮；已经包含完整
   铺垫仍不足两分钟则报告缺少时长，不补静帧、不重复素材。`diagnostics` 给出正文、
   尾帧、预算和每段可延长/可缩短秒数；具体剪点需回看原片。
 - `segments[].cues` 是变速前、段内的句级时标。语音为 24 kHz / mono / PCM16。
@@ -112,11 +118,18 @@ python tests/story_cli_acceptance.py C:/short/story-review prepare
 # 打开 frames.png，人工填写 observations.json（以 shot_id 为键）
 python tests/story_cli_acceptance.py C:/short/story-review submit
 python tests/story_cli_acceptance.py C:/short/story-review verify
+python tests/story_budget_cli.py C:/short/budget-review
 ```
 
 验收脚本会生成六场景**合成测试片**，不代表制作方真实剧情样片。最后场景是揭晓，
 计划在之前的人影悬念处结束。验收真实 SAPI 配音、多个风格、改词复用、旧版导出、
 超长人工文案、重启读取。`report.json`、导出三件套及帧留供独立复核。
 真实剧情连贯性、姓名读音、音色审听及制作人验收由 MULTICA-91 使用制作方素材完成。
+
+`story_budget_cli.py` 专门复验三集案例：e0/e1 各 60 秒，独立支线 e2 为 450 秒，
+e3/e4 各 30 秒，悬念依赖链为 e4 → e3 → e1 → e0。它为真实导入的视频安装固定
+证据夹具，再通过安装后的 CLI 自动编排、真实中文 TTS、诊断和 FFmpeg 导出。
+应选 e0/e1/e3/e4，180 秒正文最终约 163.636 秒；若将 e2 改为必要依赖，则保留
+全部 630 秒并返回具体段与超出时长、拒绝导出。该脚本不重复验收 ASR/视觉识别。
 
 本机语音实现参考微软的 [SpeechSynthesizer WAV 输出接口](https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer.setoutputtowavefile?view=netframework-4.8.1)。

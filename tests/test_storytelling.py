@@ -9,6 +9,7 @@ from api.store import Problem
 from timeline.diagnostics import diagnose
 from timeline.speech import segment_voice, write_wave
 from timeline.writing import automatic_plan, resolve_plan, WrittenPlan
+from story_budget_fixture import review_ledger
 
 
 def ledger(length=30000):
@@ -209,3 +210,90 @@ def test_completed_voice_job_repairs_its_audio_without_new_revision(tmp_path, mo
     assert sha(ctx.root/victim["path"]) == victim["sha256"]
     with tx() as db:
         assert db.execute("SELECT COUNT(*) FROM revisions").fetchone()[0] == 2
+
+
+def measured_review_draft(data, plan=None):
+    from timeline.writing import ledger_hash
+    # No plan reproduces the former chronological-prefix output exactly.
+    if plan is None:
+        plan = WrittenPlan.model_validate(dict(evidence_hash=ledger_hash(data), style="平实",
+            cliffhanger_event_id="e4", segments=[dict(segment_id="s-"+e["event_id"],
+            event_id=e["event_id"], mode="original" if e["event_id"] in {"e0", "e1"} else "narration",
+            role="opening" if e["event_id"] == "e0" else "cliffhanger" if e["event_id"] == "e4" else "body",
+            text="" if e["event_id"] in {"e0", "e1"} else e["visual_observation"],
+            evidence_ids=e["evidence_ids"]) for e in data["events"]]))
+    d = dict(segments=resolve_plan(plan, data), assets=[], config={}, revision=1,
+             generation=dict(writer="evidence-extractive-v1", evidence=data, cliffhanger_event_id="e4"))
+    for s in d["segments"]:
+        if s["mode"] == "narration":
+            s.update(voice_asset_id="voice-"+s["segment_id"], voice_duration_ms=4000,
+                     cues=[dict(start_ms=0, end_ms=4000, text=s["text"])])
+    return d
+
+
+@pytest.mark.parametrize("style", ["悬疑", "爽感", "平实"])
+def test_three_episode_auto_plan_omits_independent_450_second_subplot(style):
+    data = review_ledger()
+    result = automatic_plan(data, style, 0)
+    assert [s.event_id for s in result.segments] == ["e0", "e1", "e3", "e4"]
+    assert [(s.mode, s.role) for s in result.segments] == [
+        ("original", "opening"), ("original", "body"), ("narration", "body"), ("narration", "cliffhanger")]
+    d = measured_review_draft(data, result)
+    from timeline.jobs import converge_cuts
+    converge_cuts(d)
+    report = diagnose(d)
+    assert report["exportable"] and report["body_ms"] == 180000
+    assert report["estimated_final_ms"] == 163636
+    assert d["segments"][-1]["event_ids"] == ["e4"]
+
+
+def test_measured_convergence_repairs_old_prefix_without_changing_cliffhanger():
+    from timeline.jobs import converge_cuts
+    d = measured_review_draft(review_ledger())
+    assert diagnose(d)["estimated_final_ms"] == 572727
+    kept = {s["segment_id"]: deepcopy(s) for s in d["segments"] if s["segment_id"] != "s-e2"}
+    converge_cuts(d)
+    assert {s["segment_id"]: s for s in d["segments"]} == kept
+    assert d["generation"]["omitted_segment_ids"] == ["s-e2"]
+    assert diagnose(d)["exportable"]
+
+
+@pytest.mark.parametrize("protect", ["prerequisite", "manual", "caller"])
+def test_no_legal_removal_keeps_required_or_edited_events_and_diagnostics(protect):
+    from timeline.jobs import converge_cuts
+    data = review_ledger()
+    if protect == "prerequisite":
+        data["events"][3]["prerequisite_event_ids"].append("e2")
+        assert len(automatic_plan(data, "平实", 0).segments) == 5
+    d = measured_review_draft(data)
+    if protect == "manual":
+        d["segments"][2]["text_origin"] = "manual"
+    elif protect == "caller":
+        d["generation"]["writer"] = "caller"
+    converge_cuts(d)
+    assert len(d["segments"]) == 5
+    issue = next(i for i in diagnose(d)["issues"] if i["code"] == "DURATION_TOO_LONG")
+    assert issue["adjust_ms"] == 102044 and "s-e2" in issue["segment_ids"]
+    assert {row["segment_id"] for row in issue["adjustments"]} == {"s-e0", "s-e1", "s-e2", "s-e3", "s-e4"}
+
+
+def test_short_mainline_can_reintroduce_context_but_never_oversized_subplots():
+    data = review_ledger()
+    for ev in data["events"]:
+        if ev["event_id"] != "e2":
+            ev["source_out_ms"] = ev["source_in_ms"]+20000
+    result = automatic_plan(data, "平实", 0)
+    assert [s.event_id for s in result.segments] == ["e0", "e1", "e3", "e4"]
+    assert not diagnose(measured_review_draft(data, result))["exportable"]
+    data["events"][2]["source_out_ms"] = 60000
+    result = automatic_plan(data, "平实", 0)
+    assert len(result.segments) == 5
+    assert diagnose(measured_review_draft(data, result))["exportable"]
+
+
+@pytest.mark.parametrize("dependency,code", [("missing", "MISSING_PREREQUISITE"), ("e4", "STORY_ORDER")])
+def test_dependency_traversal_rejects_broken_or_cyclic_graph(dependency, code):
+    data = review_ledger()
+    data["events"][3]["prerequisite_event_ids"] = [dependency]
+    with pytest.raises(Problem, match=code):
+        automatic_plan(data, "平实", 0)

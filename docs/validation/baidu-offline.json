@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "test_scope": "offline_local_http_and_synthetic_media_only",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "python": "3.12.14",
+  "ffprobe": "ffprobe version 2023-02-13-git-2296078397-essentials_build-www.gyan.dev Copyright (c) 2007-2023 the FFmpeg developers",
+  "fixture_bytes": 67242547,
+  "resumed_bytes": 66193971,
+  "resume_and_verify_seconds": 0.6408,
+  "resume_and_verify_mib_per_second": 98.51,
+  "sha256": "sha256:90a82cb2a90d626a2865f64c3c5d98a9a11b9a65303fd0e56a97967f225a46e7",
+  "stream_types": [
+    "video",
+    "audio"
+  ],
+  "duration_seconds": "3.000000",
+  "range_resume": "passed",
+  "same_project_local_fallback": "passed",
+  "windows_credential_store": "write_read_delete_passed",
+  "cli_parse": "passed",
+  "cli_local_two_episodes": "passed",
+  "cli_missing_authorization": "auth_required_preserves_two_assets_passed",
+  "real_open_platform_share": "pending_account_and_fixture",
+  "real_ordinary_share": "pending_account_and_fixture",
+  "disk_free_bytes": 377379946496
+}

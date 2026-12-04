@@ -186,7 +186,11 @@ function App() {
           <div className="actions save-actions">
             {editor.dirty && <span className="unsaved">第 {draft.revision} 版有编辑</span>}
             <button type="button" className="primary" disabled={!editor.dirty || editor.saving}
-              onClick={() => void editor.save().then(() => refresh()).catch(error => setFailure(error.message))}>
+              onClick={() => {
+                setNotice("");
+                setFailure("");
+                void editor.save().then(() => refresh()).catch(error => setFailure(error.message));
+              }}>
               {editor.saving ? "正在保存…" : "保存编辑"}</button>
           </div>
         </div>

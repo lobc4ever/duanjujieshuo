@@ -1,0 +1,96 @@
+{
+  "python": {
+    "file": "python-3.12.10-embed-amd64.zip",
+    "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+    "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+  },
+  "pip": {
+    "file": "pip-26.3-py3-none-any.whl",
+    "url": "https://pypi.org/project/pip/26.3/",
+    "sha256": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
+  },
+  "wheels": [
+    "annotated_doc-0.0.7-py3-none-any.whl",
+    "annotated_types-0.8.0-py3-none-any.whl",
+    "anyio-4.16.0-py3-none-any.whl",
+    "av-19.0.2-cp312-abi3-win_amd64.whl",
+    "click-8.5.1-py3-none-any.whl",
+    "colorama-0.4.6-py2.py3-none-any.whl",
+    "ctranslate2-4.9.1-cp312-cp312-win_amd64.whl",
+    "fastapi-0.165.1-py3-none-any.whl",
+    "faster_whisper-1.2.1-py3-none-any.whl",
+    "filelock-4.3.2-py3-none-any.whl",
+    "flatbuffers-25.12.19-py2.py3-none-any.whl",
+    "fsspec-2026.9.0-py3-none-any.whl",
+    "h11-0.16.0-py3-none-any.whl",
+    "hf_xet-1.8.0-cp38-abi3-win_amd64.whl",
+    "httpcore2-2.17.1-py3-none-any.whl",
+    "httpx2-2.17.1-py3-none-any.whl",
+    "huggingface_hub-2.5.0-py3-none-any.whl",
+    "idna-3.21-py3-none-any.whl",
+    "numpy-2.5.5-cp312-cp312-win_amd64.whl",
+    "onnxruntime-1.32.0-cp312-cp312-win_amd64.whl",
+    "opencv_python-5.1.0.95-cp37-abi3-win_amd64.whl",
+    "opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+    "opentelemetry_api-1.45.3-py3-none-any.whl",
+    "packaging-26.4-py3-none-any.whl",
+    "pillow-13.0.0-cp312-cp312-win_amd64.whl",
+    "protobuf-7.36.2-cp310-abi3-win_amd64.whl",
+    "psutil-7.2.2-cp37-abi3-win_amd64.whl",
+    "pyclipper-1.4.0-cp312-cp312-win_amd64.whl",
+    "pydantic-2.14.4-py3-none-any.whl",
+    "pydantic_core-2.50.5-cp312-cp312-win_amd64.whl",
+    "pyyaml-6.0.4-cp312-cp312-win_amd64.whl",
+    "rapidocr_onnxruntime-1.4.4-py3-none-any.whl",
+    "shapely-2.2.0-cp312-cp312-win_amd64.whl",
+    "six-1.17.0-py2.py3-none-any.whl",
+    "starlette-1.10.0-py3-none-any.whl",
+    "tokenizers-0.23.3-cp310-abi3-win_amd64.whl",
+    "tqdm-4.70.1-py3-none-any.whl",
+    "truststore-0.10.5-py3-none-any.whl",
+    "typing_extensions-4.16.0-py3-none-any.whl",
+    "typing_inspection-0.4.5-py3-none-any.whl",
+    "uvicorn-0.55.0-py3-none-any.whl"
+  ],
+  "ffmpeg": {
+    "file": "ffmpeg-release.zip",
+    "url": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip",
+    "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+  },
+  "asr": [
+    {
+      "file": "config.json",
+      "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/config.json",
+      "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"
+    },
+    {
+      "file": "model.bin",
+      "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/model.bin",
+      "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"
+    },
+    {
+      "file": "tokenizer.json",
+      "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/tokenizer.json",
+      "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+    },
+    {
+      "file": "vocabulary.txt",
+      "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/vocabulary.txt",
+      "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    }
+  ],
+  "ffmpeg_files": {
+    "ffmpeg.exe": "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07",
+    "ffprobe.exe": "df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08"
+  },
+  "ocr": {
+    "rapidocr_onnxruntime/models/ch_PP-OCRv4_det_infer.onnx": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+    "rapidocr_onnxruntime/models/ch_PP-OCRv4_rec_infer.onnx": "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
+    "rapidocr_onnxruntime/models/ch_ppocr_mobile_v2.0_cls_infer.onnx": "e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c"
+  },
+  "font": {
+    "family": "Microsoft YaHei",
+    "file": "msyh.ttc",
+    "target_sha256": "d79c55e68b1131eea0cc1c47be4f572d964f28c682e143db2ad09c1e4cb07a3f"
+  }
+}

@@ -30,8 +30,13 @@ from analysis.vision import (
     vision_submit,
 )
 from api.drafts import Edit, Strict, apply
-from api.store import (Problem, artifact_rows, digest, encode, enqueue, event, home,
-                       initialize, job_view, origin, project, revision, snapshot, token, tx, uid)
+from api.music import router as music_router
+from api.store import (Problem, artifact_rows, current_draft, digest, encode, enqueue, event, home,
+                       initialize, job_view, origin, project, revision, save_draft, snapshot, token, tx, uid)
+
+MUSIC_PAGES = {"/workbench/music": ("music.html", "text/html"),
+               "/workbench/music.css": ("music.css", "text/css"),
+               "/workbench/music.js": ("music.js", "application/javascript")}
 
 
 @asynccontextmanager
@@ -59,6 +64,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Duanju", version="1", lifespan=lifespan)
+app.include_router(music_router)
 
 
 @app.exception_handler(Problem)
@@ -71,7 +77,7 @@ async def local_session(request: Request, call_next):
     base = origin()
     if request.headers.get("host") != base.split("//")[1] or request.headers.get("origin", base) != base:
         return JSONResponse({"code": "LOCAL_ORIGIN_REQUIRED"}, status_code=403)
-    public = request.url.path in {"/health", "/workbench", "/session"}
+    public = request.url.path in {"/health", "/workbench", "/session"} or request.url.path in MUSIC_PAGES
     expected = app.state.secret
     bearer = request.headers.get("authorization", "")
     cookie = request.cookies.get("duanju_session", "")
@@ -140,7 +146,7 @@ body{font-family:"Microsoft YaHei",system-ui,sans-serif;margin:16px;background:#
 button,select{background:#242e40;color:#eef4ff;border:1px solid #3d4d68;border-radius:6px;padding:6px 10px}
 </style>
 <h1>短剧解说 · 素材与剧情证据回看</h1>
-<p id="status"></p>
+<p id="status"></p><a href="/workbench/music" id="music">配乐与混音</a>
 <div class="grid">
  <div class="panel">
   <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
@@ -165,6 +171,7 @@ button,select{background:#242e40;color:#eef4ff;border:1px solid #3d4d68;border-r
    if (!r.ok) throw Error('会话无效，请从 CLI 重新打开。');
  }
  const path = '/projects/' + encodeURIComponent(id);
+ if (id) document.querySelector('#music').href += '?project=' + encodeURIComponent(id);
  const sel = document.querySelector('#sources'), player = document.querySelector('#player');
  const canvas = document.querySelector('#overlay'), tc = document.querySelector('#timecode');
  let assetUrls = {}, subTracks = [], stopAtSec = null;
@@ -270,6 +277,14 @@ button,select{background:#242e40;color:#eef4ff;border:1px solid #3d4d68;border-r
  events.onmessage = refresh;
 })().catch(e => document.querySelector('#status').textContent = e.message);
 </script></html>"""
+
+
+@app.get("/workbench/music", include_in_schema=False)
+@app.get("/workbench/music.css", include_in_schema=False)
+@app.get("/workbench/music.js", include_in_schema=False)
+def music_page(request: Request):
+    name, content_type = MUSIC_PAGES[request.url.path]
+    return FileResponse(Path(__file__).parent / "static" / name, media_type=content_type)
 
 
 class Source(Strict):
@@ -385,23 +400,20 @@ def read_revision(pid: str, rev: int):
 @app.patch("/projects/{pid}/draft")
 def edit(pid: str, body: Edit):
     with tx(True) as db:
-        current = project(db, pid)["revision"]
-        if current != body.base_rev:
-            raise Problem(409, "REVISION_CONFLICT", current_revision=current)
+        draft = current_draft(db, pid, body.base_rev)
         media = [a for a in artifact_rows(db, pid) if a["kind"] in {"source", "voice", "outro"}]
         sources = {a["id"]: a["duration_ms"] for a in media if a["kind"] == "source"}
-        updated = apply(revision(db, pid, current), body, sources)
+        updated = apply(draft, body, sources)
         voices = {a["id"] for a in media if a["kind"] == "voice"}
         for s in updated["segments"]:
             if s.get("voice_asset_id") and s["voice_asset_id"] not in voices:
                 raise Problem(422, "VOICE_ASSET_NOT_FOUND", segment_id=s["segment_id"])
         updated["assets"] = [{k: a[k] for k in ("id", "kind", "path", "episode", "sha256", "duration_ms") if k in a}
                              for a in media]
+        updated["assets"].extend(a for a in draft["assets"] if a.get("kind") == "bgm")
         if any(a["kind"] == "outro" for a in media):
             updated["outro"] = {"asset_id": "outro", "audio": "keep"}
-        db.execute("INSERT INTO revisions VALUES(?,?,?)", (pid, updated["revision"], encode(updated)))
-        db.execute("UPDATE projects SET revision=? WHERE id=?", (updated["revision"], pid))
-        event(db, pid, "draft", "saved", revision=updated["revision"])
+        save_draft(db, pid, updated)
         return updated
 
 

@@ -47,13 +47,13 @@ result = render_snapshot(
 | 解说音轨 | `voice_asset_id` 指一段从段首开始的独立人声，可含静音。提供 `voice_gain_db`（默认 0）、`source_gain_db`（默认 −30）。源片无音轨时补静音。配音长于画面会报段 ID 和超长毫秒数 |
 | `cues[]` | 解说段必填，每句含段内 `start_ms`、`end_ms`、`text`。按时间排序且互不重叠。原声段和尾帧均不产生解说字幕 |
 | `boxes[]` | 可选，每个时间区间含段内 `start_ms`、`end_ms` 和 `rect: [x,y,width,height]`。坐标为**校正旋转后的可见源画面**中的 0–1 比例，尚未加输出黑边。分析端先从代理去掉黑边并换算到该坐标。双行可用两个同时有效的框，移动时另给区间 |
-| `bgm` | `null` 表示无配乐。其余情况含 `asset_id`，可传曲内 `offset_ms`、拼接时轴 `start_ms`、`gain_db`、`fade_in_ms`、`fade_out_ms`、`crossfade_ms`、`duck_ratio`、`duck_threshold`、`auto_level`。已校准的外部增益用 `auto_level: false` |
+| `bgm` | `null` 表示无配乐。其余情况含 `asset_id`，可传曲内 `offset_ms`、可循环区间 `loop_start_ms` / `loop_end_ms`、拼接时轴 `start_ms`、`gain_db`、`fade_in_ms`、`fade_out_ms`、`crossfade_ms`、`duck_ratio`、`duck_threshold`、`auto_level`。已校准的外部增益用 `auto_level: false` |
 | `outro` | 可省略或为 `null`。视频尾帧含 `asset_id`，可选源入出点，默认整段。音轨策略 `audio: "keep"`（默认）或 `"mute"`。静音素材自动补轨 |
 | `render` | 可选 `fps`（10–60 整数，默认 25）、`max_edge`（默认 1920）、`preview_edge`（默认 640）、`font`（字体家族，默认 Microsoft YaHei）、`box_expansion`（按字框高度，默认 0.15） |
 
 解说段的框外扩、裁边后局部模糊，再把句子烧录到当前框组中心，无框时使用安全区。原声段直接取源画面及源音。配乐默认从首个解说段开始，短曲循环处交叉淡化。解说段以人声作侧链，原声段以原音作侧链。默认用同时有声的 400 毫秒响度窗口（每 100 毫秒取样）校准已避让的音乐，人声约高 3 dB，再叠加用户增益。尾帧前淡出音乐，尾帧只保留指定音轨。
 
-各切点按累计时刻量化到输出帧，音轨统一到双声道 48 kHz。拼接后的画面和完整混音分别应用一次 `setpts` 和保调 `atempo`。SRT 将相同句界独立乘 10/11。发布前探测 H.264/AAC、容器实长、尺寸、帧率、流起止及字幕末点。正文与尾帧之和须在 132–528 秒，成片实测须在 120–480 秒，流尾与目标时间允许一帧误差。
+各切点按累计时刻量化到输出帧，音轨统一到双声道 48 kHz。拼接后的画面和完整混音分别应用一次 `setpts` 和保调 `atempo`。SRT 将相同句界独立乘 10/11。发布前探测 H.264/AAC、容器实长、尺寸、帧率、流起止及字幕末点。导出的正文与尾帧之和须在 132–528 秒，成片实测须在 120–480 秒，流尾与目标时间允许一帧误差。预览也可编译不足两分钟的草稿。
 
 ## 复验内容
 

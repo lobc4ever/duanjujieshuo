@@ -101,20 +101,21 @@ def claim():
         return Context(row, owner), json.loads(row["payload"])
 
 
-def export_files(ctx, result):
-    folder = ctx.root / "exports" / str(ctx.revision) / ctx.job_id
+def render_files(ctx, result):
+    preview = ctx.kind == "mix_preview"
+    folder = ctx.root / ("previews" if preview else "exports") / str(ctx.revision) / ctx.job_id
     if type(result["measured_duration_ms"]) is not int or result["measured_duration_ms"] <= 0:
         raise ValueError("Renderer must return measured_duration_ms")
     files = []
     seen = set()
-    for kind in ("mp4", "srt", "draft_json"):
+    for kind in (("mp4",) if preview else ("mp4", "srt", "draft_json")):
         path = (ctx.root / result[kind]).resolve()
         path.relative_to(folder.resolve())
         if not path.is_file() or (not path.stat().st_size and kind != "srt") or path in seen:
             raise ValueError(f"Invalid renderer output: {kind}")
         seen.add(path)
         result[kind] = path.relative_to(ctx.root).as_posix()
-        files.append((kind, path, sha(path)))
+        files.append(("mix_preview" if preview else kind, path, sha(path)))
     result["revision"] = ctx.revision
     return files
 
@@ -133,8 +134,8 @@ def run_one(ctx, payload, registry):
             result = registry[ctx.kind].load()(ctx, payload)
         else:
             raise Problem(422, "HANDLER_REQUIRED", handler=ctx.kind)
-        if ctx.kind == "export":
-            files = export_files(ctx, result)
+        if ctx.kind in {"export", "mix_preview"}:
+            files = render_files(ctx, result)
         encode(result)
     except Problem as exc:
         error, state = exc.detail, "needs_input"
@@ -150,7 +151,7 @@ def run_one(ctx, payload, registry):
         ctx.guard(db)
         if state == "succeeded":
             for index, (kind, path, checksum) in enumerate(files, 1):
-                ctx.record(db, f"{ctx.job_id}-{kind}", path, checksum, {"kind": kind}, index, 3, "files")
+                ctx.record(db, f"{ctx.job_id}-{kind}", path, checksum, {"kind": kind}, index, len(files), "files")
         else:
             result = None
         db.execute("UPDATE jobs SET state=?,result=?,error=?,owner=NULL,lease_until=NULL WHERE id=?",

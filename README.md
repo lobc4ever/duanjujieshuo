@@ -80,6 +80,21 @@ export = "worker.export:render_job"
 
 用 `duanju export PROJECT --rev 1 --wait --json` 导出选定版本。可传 `--options options.json`，例如 `{"render_params":{"fps":25,"max_edge":320}}`。服务将固定版本的素材清单转成以素材 ID 为键的表，按第一集定画布。正文加尾帧的拼接长度须为 132–528 秒。成功回执给出 MP4、SRT 和草稿的项目相对路径及实测时长。解说段缺配音或句界时返回 NARRATION_INPUT_REQUIRED 和段 ID。时长越界等编译诊断见 jobs[].error.message。CLI 等待成功退出 0，需要补充输入退出 3，并发冲突退出 4，其他失败退出 1。
 
+### 配乐与混音
+
+用 CLI 返回的工作台链接登录，点击「配乐与混音」进入 `/workbench/music?project=PROJECT`。主工作台也可使用此同源链接。四个分类支持选择和拖入本地音频，试听使用服务生成的 AAC。入库按文件 SHA-256 复用底层文件，同一曲目可用于多个分类。支持 WAV、MP3、FLAC、AAC、M4A、OGG 和 Opus，单文件最多 128 MiB，时长为 0.4 秒至 30 分钟以内。
+
+自动选曲依次使用本次指定分类、建项时的 `bgm_category`、请求或分镜中的主线情绪 `mood`。例如「热血」「轻松」「伤感」「振奋」依次映射到爽文、喜剧、悲情剧、逆袭剧。分类内优先选择覆盖铺乐窗口、循环接缝少的曲目。换曲优先在当前分类选另一首。铺乐默认从首个解说段开始，曲内起点默认为分析出的可用起点。
+
+| 同源接口 | 约定 |
+| --- | --- |
+| `GET /music/library` | 返回四个分类和曲目。曲目包含内容指纹、时长、响度、可用区间及试听 URL |
+| `POST /music/library/{category}/tracks` | 文件字节作请求体。标题 `X-Music-Filename` 传 URL 编码文件名。返回 `track` 和 `duplicate` |
+| `PUT /projects/{id}/music` | 接收 `base_rev` 和 `mode`。`auto` 可传 `category` 或 `mood`，`manual` 传 `track_id`，`next` 可传目标分类，`none` 保存无配乐。带音乐时可同时提交 `settings`，字段与 `bgm` 的起点、增益、淡入淡出及避让参数一致 |
+| `POST /projects/{id}/music/previews` | 接收 `revision`。使用原分镜、配音和已入库尾帧编译 1.10 倍试听。成功后从 `GET /jobs/{jid}` 的 `result.preview_url` 播放，项目快照和 SSE 也会登记 `mix_preview` 产物 |
+
+保存后取得新分镜版本，曲目的指纹、混音参数和 `music_revision` 随版本保存。调整和换曲与 CLI 分镜操作共用 `base_rev` 并发校验。CLI 以 `--rev` 导出指定版时会保留该版的配乐或无配乐选择。试听可以使用不足两分钟的草稿，正式导出仍校验成片时长。
+
 ### 复现本地验收
 
 在已安装本项目的虚拟环境中，将 duanju、ffmpeg 和 ffprobe 加入 PATH。执行 `python tests/local_workflow.py` 验证同时建项、回看、会话检查、编辑冲突、SSE 补读、重启、租约接管和损坏修复。
@@ -90,6 +105,8 @@ export = "worker.export:render_job"
 python -m render.fixtures.generate demo --speech
 python tests/export_revision.py demo cli-review
 ~~~
+
+在已安装当前项目的环境中执行 `python tests/music_workflow.py music-review`。脚本生成四类可公开复现的合成音轨，验证入库重启恢复、试听 Range、换曲与无配乐、版本冲突、短曲循环、旁白与 BGM 电平差、原声对白避让、尾帧保声与试听及导出的 AAC 一致性。
 
 ### 剧情分析、调用方读帧与证据回看（analysis/）
 

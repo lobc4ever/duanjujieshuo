@@ -92,6 +92,73 @@ def initialize():
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,
             project TEXT REFERENCES projects, body TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS event_stream ON events(project,seq);
+        CREATE TABLE IF NOT EXISTS analyses(
+            id TEXT PRIMARY KEY, project TEXT REFERENCES projects, job_id TEXT REFERENCES jobs,
+            input_hash TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued', options TEXT NOT NULL,
+            metrics TEXT NOT NULL DEFAULT '{}', vision_inference_requests INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL, updated_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS analyses_project ON analyses(project,active,created_at);
+        CREATE TABLE IF NOT EXISTS analysis_shots(
+            analysis_id TEXT REFERENCES analyses, shot_id TEXT NOT NULL, project TEXT REFERENCES projects,
+            asset_id TEXT NOT NULL, episode INTEGER NOT NULL, shot_index INTEGER NOT NULL,
+            source_in_ms INTEGER NOT NULL, source_out_ms INTEGER NOT NULL,
+            source_in_pts INTEGER NOT NULL, source_out_pts INTEGER NOT NULL,
+            proxy_in_ms INTEGER NOT NULL, proxy_out_ms INTEGER NOT NULL,
+            motion_avg REAL NOT NULL DEFAULT 0, motion_peak REAL NOT NULL DEFAULT 0,
+            meta TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(analysis_id,shot_id));
+        CREATE TABLE IF NOT EXISTS analysis_frames(
+            analysis_id TEXT REFERENCES analyses, frame_id TEXT NOT NULL, project TEXT REFERENCES projects,
+            batch_id TEXT NOT NULL, shot_id TEXT NOT NULL, asset_id TEXT NOT NULL,
+            asset_sha256 TEXT NOT NULL, episode INTEGER NOT NULL, proxy_ms INTEGER NOT NULL,
+            source_ms INTEGER NOT NULL, source_pts INTEGER NOT NULL, role TEXT NOT NULL,
+            relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, width INTEGER NOT NULL,
+            height INTEGER NOT NULL, extra INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(analysis_id,frame_id));
+        CREATE INDEX IF NOT EXISTS analysis_frames_batch ON analysis_frames(analysis_id,batch_id);
+        CREATE TABLE IF NOT EXISTS vision_batches(
+            analysis_id TEXT REFERENCES analyses, batch_id TEXT NOT NULL, project TEXT REFERENCES projects,
+            input_hash TEXT NOT NULL, asset_id TEXT NOT NULL, asset_sha256 TEXT NOT NULL,
+            episode INTEGER NOT NULL, batch_order INTEGER NOT NULL, shot_ids TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'pending', claim_count INTEGER NOT NULL DEFAULT 0,
+            last_claimed_at REAL, submission_hash TEXT, submitted_at REAL,
+            report_code TEXT, report_message TEXT, reported_at REAL, receipt TEXT,
+            PRIMARY KEY(analysis_id,batch_id));
+        CREATE TABLE IF NOT EXISTS vision_observations(
+            id TEXT PRIMARY KEY, analysis_id TEXT REFERENCES analyses, project TEXT REFERENCES projects,
+            batch_id TEXT NOT NULL, shot_id TEXT NOT NULL, asset_id TEXT NOT NULL,
+            episode INTEGER NOT NULL, source_in_ms INTEGER NOT NULL, source_out_ms INTEGER NOT NULL,
+            status TEXT NOT NULL, frame_ids TEXT NOT NULL, frame_timestamps_ms TEXT NOT NULL,
+            observation TEXT NOT NULL, reason TEXT, meta TEXT NOT NULL DEFAULT '{}',
+            source TEXT NOT NULL DEFAULT 'caller_agent', created_at REAL NOT NULL,
+            UNIQUE(analysis_id,shot_id));
+        CREATE TABLE IF NOT EXISTS vision_reports(
+            id TEXT PRIMARY KEY, analysis_id TEXT REFERENCES analyses, project TEXT REFERENCES projects,
+            batch_id TEXT NOT NULL, code TEXT NOT NULL, message TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS analysis_asr(
+            analysis_id TEXT REFERENCES analyses, asr_id TEXT NOT NULL, project TEXT REFERENCES projects,
+            asset_id TEXT NOT NULL, episode INTEGER NOT NULL, source_in_ms INTEGER NOT NULL,
+            source_out_ms INTEGER NOT NULL, text TEXT NOT NULL, confidence REAL NOT NULL,
+            shot_ids TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY(analysis_id,asr_id));
+        CREATE TABLE IF NOT EXISTS analysis_subtitles(
+            analysis_id TEXT REFERENCES analyses, track_id TEXT NOT NULL, project TEXT REFERENCES projects,
+            asset_id TEXT NOT NULL, episode INTEGER NOT NULL, shot_id TEXT NOT NULL,
+            start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, rect TEXT NOT NULL,
+            text TEXT NOT NULL, confidence REAL NOT NULL, low_confidence INTEGER NOT NULL DEFAULT 0,
+            line_index INTEGER NOT NULL DEFAULT 0, line_count INTEGER NOT NULL DEFAULT 1,
+            group_id TEXT, samples INTEGER NOT NULL DEFAULT 1,
+            edited INTEGER NOT NULL DEFAULT 0, cleared INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(analysis_id,track_id));
+        CREATE TABLE IF NOT EXISTS analysis_watermarks(
+            id TEXT PRIMARY KEY, analysis_id TEXT REFERENCES analyses, project TEXT REFERENCES projects,
+            asset_id TEXT NOT NULL, episode INTEGER NOT NULL, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS analysis_events(
+            analysis_id TEXT PRIMARY KEY REFERENCES analyses, project TEXT REFERENCES projects,
+            body TEXT NOT NULL, updated_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS analysis_audit(
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT REFERENCES projects,
+            analysis_id TEXT, action TEXT NOT NULL, detail TEXT NOT NULL, created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS music_tracks(
             sha256 TEXT PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, duration_ms INTEGER NOT NULL,
             loudness_lufs REAL NOT NULL, usable_start_ms INTEGER NOT NULL, usable_end_ms INTEGER NOT NULL);
@@ -164,9 +231,18 @@ def job_view(row):
 
 
 def snapshot(db, pid):
+    from analysis.vision import analysis_summary
+
     p = project(db, pid)
     jobs = [job_view(r) for r in db.execute("SELECT * FROM jobs WHERE project=? ORDER BY rowid", (pid,))]
     seq = db.execute("SELECT COALESCE(MAX(seq),0) FROM events WHERE project=?", (pid,)).fetchone()[0]
-    return dict(project_id=pid, revision=p["revision"], config=json.loads(p["config"]),
-                event_watermark=seq, jobs=jobs, stage=jobs[-1]["kind"], state=jobs[-1]["state"],
-                artifacts=artifact_rows(db, pid), draft=revision(db, pid, p["revision"]))
+    result = dict(project_id=pid, revision=p["revision"], config=json.loads(p["config"]),
+                  event_watermark=seq, jobs=jobs, stage=jobs[-1]["kind"], state=jobs[-1]["state"],
+                  artifacts=artifact_rows(db, pid), draft=revision(db, pid, p["revision"]))
+    summary = analysis_summary(db, pid)
+    if summary is not None:
+        result["analysis"] = summary
+    last_story = db.execute("SELECT body FROM events WHERE project=? AND json_extract(body,'$.stage')='compose' ORDER BY seq DESC LIMIT 1", (pid,)).fetchone()
+    result["story"] = dict(diagnostics=result["draft"].get("diagnostics"),
+                           last_event=json.loads(last_story[0]) if last_story else None)
+    return result

@@ -158,6 +158,12 @@ def run_one(ctx, payload, registry):
                    (state, encode(result), encode(error), ctx.job_id))
         event(db, ctx.project_id, ctx.kind, state, job_id=ctx.job_id, revision=ctx.revision,
               error_code=error and error["code"])
+    if state == "succeeded" and ctx.kind == "import" and payload.get("auto_analyze"):
+        from analysis.vision import start_analysis
+        start_analysis(ctx.project_id, payload.get("analysis_options") or {})
+    if state == "succeeded" and ctx.kind == "analyze":
+        from timeline.jobs import maybe_auto_compose
+        maybe_auto_compose(ctx.project_id)
 
 
 def audit():
@@ -177,13 +183,20 @@ def audit():
 
 
 def main():
+    registry = handlers()
+    # Pre-load job handlers on the main thread before starting background threads so native
+    # extensions (NumPy/OpenBLAS, OpenCV, ONNXRuntime) initialize safely on Windows.
+    for ep in registry.values():
+        try:
+            ep.load()
+        except Exception:
+            logging.exception("failed to preload handler %s", ep.name)
     # EOF on the parent's private pipe also covers an ungraceful service exit.
     if "--supervised" in sys.argv:
         def monitor():
             sys.stdin.buffer.read()
             os._exit(0)
         threading.Thread(target=monitor, daemon=True).start()
-    registry = handlers()
     audit()
     while True:
         work = claim()

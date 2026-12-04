@@ -7,18 +7,32 @@ name = "duanju"
 version = "0.1.1"
 description = "Local short drama editing service"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.115,<1", "starlette>=0.49.1,<2", "uvicorn>=0.30,<1", "pydantic>=2.9,<3"]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "starlette>=0.49.1,<2",
+    "uvicorn>=0.30,<1",
+    "pydantic>=2.9,<3",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "faster-whisper>=1.1",
+    "rapidocr-onnxruntime>=1.3",
+    "psutil>=5.9",
+]
 
 [project.scripts]
 duanju = "cli.main:main"
 
 [project.entry-points."duanju.jobs.v1"]
 export = "worker.export:render_job"
+analyze = "analysis.job:analyze_job"
 mix_preview = "worker.export:render_job"
+compose = "timeline.jobs:voice_job"
+voice = "timeline.jobs:voice_job"
 
 [tool.setuptools]
-packages = ["cli", "api", "worker", "render", "render.fixtures"]
+packages = ["cli", "api", "worker", "analysis", "render", "render.fixtures", "timeline"]
 
 [tool.setuptools.package-data]
 "render.fixtures" = ["storyboard.json", "speak.ps1"]
 "api" = ["static/music.html", "static/music.css", "static/music.js"]
+"timeline" = ["speak.ps1"]

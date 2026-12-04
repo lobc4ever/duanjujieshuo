@@ -5,6 +5,11 @@ from render import RenderError, render_snapshot
 
 def render_job(ctx, payload):
     draft = payload["draft"]
+    if draft.get("generation"):
+        from timeline.diagnostics import diagnose
+        report = diagnose(draft)
+        if not report["exportable"]:
+            raise Problem(422, "DRAFT_NOT_EXPORTABLE", diagnostics=report)
     preview = ctx.kind == "mix_preview"
     assets = {a["id"]: a for a in draft["assets"]}
     sources = [a for a in assets.values() if a.get("kind", "source") == "source"]

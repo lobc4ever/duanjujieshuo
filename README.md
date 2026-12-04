@@ -90,3 +90,31 @@ export = "worker.export:render_job"
 python -m render.fixtures.generate demo --speech
 python tests/export_revision.py demo cli-review
 ~~~
+
+### 剧情分析、调用方读帧与证据回看（analysis/）
+
+工作进程通过 `duanju.jobs.v1` 注册 `analyze = "analysis.job:analyze_job"`。分析阶段在本地生成旋转与 SAR 校正后的无黑边代理、16 kHz 单声道音轨和有理数 `ProxyTimeMap`（支持变帧率、非零首帧 PTS 及旋转素材），完成镜头切分（首/中/尾帧与动作剧变补帧）、静音分块与重叠去重中文 ASR（`faster-whisper`）、PP-OCRv4 中文 OCR（`rapidocr-onnxruntime`）、台标排除与切镜终止的字幕框轨迹（归一化可见源坐标，支持双行与换位），以及跨模态事件与精彩点索引。**服务端不启动任何视觉推理模型**，`vision_inference_requests` 恒为 `0`，视觉理解由发起 CLI 的智能体在当前会话直接看本地帧图片并回传。
+
+~~~powershell
+duanju analyze PROJECT --wait --json
+duanju vision next PROJECT --json
+duanju vision frames PROJECT --shot ep01-s01 --start-ms 2000 --end-ms 3500 --count 2 --json
+duanju vision submit PROJECT --input observations.json --json
+duanju vision report PROJECT --batch ep01-b01 --code VISION_INPUT_UNAVAILABLE --json
+duanju evidence PROJECT --json
+~~~
+
+| 接口 | 行为 |
+| --- | --- |
+| POST /projects/{id}/analyze | 为已导入素材入队 `analyze` 任务（`force: true` 产生新版本并作废旧批次指纹） |
+| POST /projects/{id}/vision/next | 领取或断点重领下一未提交批次；返回 `pending` / `ready` / `complete` 及本地可读帧路径、源时间码与附近对白；导入完成后首次调用会自动触发分析 |
+| POST /projects/{id}/vision/frames | 按镜头源时间范围加抽帧并挂接到该批次，后续提交可直接引用新 `frame_id` |
+| POST /projects/{id}/vision/submit | 校验项目、素材与分析指纹（旧指纹 409 `STALE_INPUT_HASH` / `STALE_ASSET_FINGERPRINT`）、批次全镜头覆盖与帧归属（外批帧 422 `FOREIGN_FRAME_ID`，跨镜头 422 `FRAME_SHOT_MISMATCH`）；相同提交幂等返回原回执，已提交批次变更内容返回 409 `VISION_SUBMISSION_CONFLICT` |
+| POST /projects/{id}/vision/report | 记录调用方无读图能力等原因并保留待处理批次，恢复后可用 `vision next` 接续 |
+| GET /projects/{id}/analysis | 返回分析状态、批次进度、资源耗时指标与审计日志（含 `vision_inference_requests: 0`） |
+| GET /projects/{id}/analysis/shots | 返回按集有序镜头、源时间码/PTS、帧列表与观察记录 |
+| GET /projects/{id}/analysis/subtitles | 返回去抖、按行合并、已排除台标的字幕框轨迹；支持 `PATCH /projects/{id}/analysis/subtitles/{track_id}` 手动修框或清除误检 |
+| GET /projects/{id}/analysis/evidence | 返回融合 ASR/OCR/调用方视觉的证据、冲突标记、带来源时间码与回看 URL 的事件及精彩点 |
+| GET /projects/{id}/analysis/frames/{fid} | 按会话认证返回抽帧 JPEG，`/workbench` 支持叠框预览及点击精彩点跳转回看原片 |
+
+运行 `pytest tests/test_analysis_vision.py -v` 可完整复现变帧率/旋转/非零起点映射、静音分块去重、双行字幕框与台标排除、真实中文姓名 ASR/OCR、外批帧/旧指纹拒收、断点重领、幂等与冲突校验。

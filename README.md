@@ -1,6 +1,6 @@
 # 短剧解说 · 本地项目服务
 
-在 Windows 的 Python 3.11+ 环境中运行。将 ffprobe 放入 PATH，或用 DUANJU_FFPROBE 指定可执行文件。以下命令在仓库根目录的 PowerShell 中执行。
+在 Windows 的 Python 3.11+ 环境中运行。将同一发行构建的 FFmpeg 和 ffprobe 放入 PATH，或用 FFMPEG 与 FFPROBE 指定路径（DUANJU_FFPROBE 优先）。导出使用 libx264、AAC、libass 和本机中文字体，已验证 FFmpeg 9.0.2 full build。以下命令在仓库根目录的 PowerShell 中执行。
 
 ~~~powershell
 python -m venv .venv
@@ -65,19 +65,28 @@ CLI 校验服务身份后使用本机 Bearer 令牌。网页以一次性票据�
 
 ### 工作进程与导出处理器 v1
 
-Python 包通过 entry point 注册具名处理器，启动工作进程时加载入口清单。例如渲染包可以声明以下配置。
+安装本项目即包含 CPU 渲染器。工作进程通过包内声明的入口调用 render.render_snapshot。
 
 ~~~toml
 [project.entry-points."duanju.jobs.v1"]
-export = "your_render_adapter:render_job"
+export = "worker.export:render_job"
 ~~~
 
 处理器签名为 render_job(ctx, payload) -> dict。ctx 提供 project_id、job_id、revision 和项目目录 root（Path）。payload 含 schema_version=1、提交时复制的 draft、revision、music_revision 和 render_params。使用 draft.assets 中的相对路径及指纹定位输入。以版本和任务号区分输出目录 exports/<revision>/<job_id>/。处理器负责真实渲染和成片质检，通过后返回 mp4、srt、draft_json 的项目相对路径，以及整数 measured_duration_ms。工作进程检查三件文件、计算指纹，在同一事务中登记文件、完成事件及任务结果。固定版本的导出可与编辑并行。
 
 分析模块可通过 api.store.enqueue(db, project_id, kind, revision, payload) 在写事务中入队，按同名 entry point 接入处理器。分步产物使用 ctx.publish(artifact_id, path, sha256, meta, completed, total, unit) 登记，meta.kind 给出类型。稳定 ID 应按任务或版本区分，文件先写临时路径，核验并原子改名后再登记。长操作可调用 ctx.check() 检查租约。worker 每 5 秒续约，20 秒过期后重新认领，数据库写入验证所有者。启动时核验已完成产物，受损任务重入队。导入重试复用已验证的集，恢复时校验原指纹。
 
-待装渲染器的导出保留 job_id 和草稿版本，状态为 needs_input，错误码为 HANDLER_REQUIRED。安装适配包后重启服务，再用 duanju retry JOB --wait --json 继续。CLI 等待成功退出 0，需要补充输入退出 3，并发冲突退出 4，其他失败退出 1。
+人工配音可随建项请求导入。顶层字段 voice_files 形如 `{"voice-1":"D:/短剧/旁白.wav"}`，ID 以 voice- 开头，可使用 WAV、FLAC、MP3、AAC 或 M4A。可选的 outro_path 指定尾帧视频。导入会复制文件并计算指纹。解说段指定 voice_asset_id 和段内毫秒句界，例如 `"cues":[{"start_ms":1000,"end_ms":4000,"text":"她看到了第二行字。"}]`。可按渲染协议补充 boxes、voice_gain_db、source_gain_db。改词会使该段在新版本中的旧配音和旧句界失效，人工重新录入时可以在同一补丁中删除并按原 ID 添加该段。
+
+用 `duanju export PROJECT --rev 1 --wait --json` 导出选定版本。可传 `--options options.json`，例如 `{"render_params":{"fps":25,"max_edge":320}}`。服务将固定版本的素材清单转成以素材 ID 为键的表，按第一集定画布。正文加尾帧的拼接长度须为 132–528 秒。成功回执给出 MP4、SRT 和草稿的项目相对路径及实测时长。解说段缺配音或句界时返回 NARRATION_INPUT_REQUIRED 和段 ID。时长越界等编译诊断见 jobs[].error.message。CLI 等待成功退出 0，需要补充输入退出 3，并发冲突退出 4，其他失败退出 1。
 
 ### 复现本地验收
 
-在只安装本项目的虚拟环境中，将 duanju、ffmpeg 和 ffprobe 加入 PATH，执行 python tests/local_workflow.py。脚本生成两集短测试视频，在独立项目目录和临时端口运行已安装命令。覆盖同时建项、来源和会话校验、回看解码、分镜版本冲突、事件补读、重启、过期租约、损坏修复和人工选集。末尾加载的测试处理器仅用于验证固定版本及三件产物的事务登记。成片音画和字幕质检由 MULTICA-86 的实际渲染器验收。
+在已安装本项目的虚拟环境中，将 duanju、ffmpeg 和 ffprobe 加入 PATH。执行 `python tests/local_workflow.py` 验证同时建项、回看、会话检查、编辑冲突、SSE 补读、重启、租约接管和损坏修复。
+
+以下命令生成两集人工样片，使用已安装的 CLI 建立第 1 版分镜，改词得到第 2 版，再导出第 1 版。也可将 demo 换成 MULTICA-86 验收附件的解压目录。脚本以同一项目中的三件登记产物复核指纹、解码尾帧、检测四句烧录字幕的实际起止，并将成片、SRT、可重开草稿、引用素材和测量记录写入 cli-review/review.zip。本用例使用两条旁白和有声尾帧，未选配乐。
+
+~~~powershell
+python -m render.fixtures.generate demo --speech
+python tests/export_revision.py demo cli-review
+~~~

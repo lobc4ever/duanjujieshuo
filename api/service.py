@@ -161,11 +161,22 @@ class Create(Strict):
     style: str = ""
     bgm_category: str | None = None
     outro_path: str | None = None
+    voice_files: dict[Annotated[str, Field(pattern=r"^voice-[a-zA-Z0-9_-]{1,64}$")], str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def local_media(self):
+        paths = list(self.voice_files.values())
+        if self.outro_path is not None:
+            paths.append(self.outro_path)
+        if any(not Path(p).is_absolute() or p.replace(chr(92), "/").startswith("//") for p in paths):
+            raise ValueError("voice and outro paths must be absolute local files")
+        return self
 
 
 @app.post("/projects", status_code=202)
 def create(body: Create):
-    hashed = digest(body.model_dump())
+    # Preserve the idempotency hash of requests created before voice_files existed.
+    hashed = digest(body.model_dump(exclude=set() if body.voice_files else {"voice_files"}))
     with tx(True) as db:
         p = db.execute("SELECT * FROM projects WHERE request_id=?", (body.request_id,)).fetchone()
         if p:
@@ -174,13 +185,15 @@ def create(body: Create):
             pid, jid = p["id"], p["import_id"]
         else:
             pid, jid = uid(), uid()
-            config = body.model_dump(exclude={"source", "request_id"})
+            config = body.model_dump(exclude={"source", "request_id", "voice_files"})
             db.execute("INSERT INTO projects VALUES(?,?,?,?,0,?)",
                        (pid, body.request_id, hashed, encode(config), jid))
             draft = dict(schema_version=1, project_id=pid, revision=0, parent_revision=None,
                          segments=[], assets=[], config=config)
             db.execute("INSERT INTO revisions VALUES(?,0,?)", (pid, encode(draft)))
-            enqueue(db, pid, "import", 0, {"source": body.source.model_dump(exclude_none=True)}, jid)
+            inputs = dict(source=body.source.model_dump(exclude_none=True), voice_files=body.voice_files,
+                          outro_path=body.outro_path)
+            enqueue(db, pid, "import", 0, inputs, jid)
         ticket = uid()
         db.execute("DELETE FROM tickets WHERE expires<=?", (time.time(),))
         db.execute("INSERT INTO tickets VALUES(?,?)", (digest(ticket), time.time()+300))
@@ -232,10 +245,17 @@ def edit(pid: str, body: Edit):
         current = project(db, pid)["revision"]
         if current != body.base_rev:
             raise Problem(409, "REVISION_CONFLICT", current_revision=current)
-        sources = [a for a in artifact_rows(db, pid) if a["kind"] == "source"]
-        updated = apply(revision(db, pid, current), body, {a["id"]: a["duration_ms"] for a in sources})
-        updated["assets"] = [{k: a[k] for k in ("id", "path", "episode", "sha256", "duration_ms")}
-                             for a in sources]
+        media = [a for a in artifact_rows(db, pid) if a["kind"] in {"source", "voice", "outro"}]
+        sources = {a["id"]: a["duration_ms"] for a in media if a["kind"] == "source"}
+        updated = apply(revision(db, pid, current), body, sources)
+        voices = {a["id"] for a in media if a["kind"] == "voice"}
+        for s in updated["segments"]:
+            if s.get("voice_asset_id") and s["voice_asset_id"] not in voices:
+                raise Problem(422, "VOICE_ASSET_NOT_FOUND", segment_id=s["segment_id"])
+        updated["assets"] = [{k: a[k] for k in ("id", "kind", "path", "episode", "sha256", "duration_ms") if k in a}
+                             for a in media]
+        if any(a["kind"] == "outro" for a in media):
+            updated["outro"] = {"asset_id": "outro", "audio": "keep"}
         db.execute("INSERT INTO revisions VALUES(?,?,?)", (pid, updated["revision"], encode(updated)))
         db.execute("UPDATE projects SET revision=? WHERE id=?", (updated["revision"], pid))
         event(db, pid, "draft", "saved", revision=updated["revision"])
@@ -270,7 +290,7 @@ def order(pid: str, body: Source):
         row = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         if row["state"] != "needs_input" or artifact_rows(db, pid, include_damaged=True):
             raise Problem(409, "SELECTION_LOCKED")
-        payload = {"source": body.model_dump(exclude_none=True)}
+        payload = {**json.loads(row["payload"]), "source": body.model_dump(exclude_none=True)}
         db.execute("DELETE FROM selections WHERE job=?", (jid,))
         db.execute("UPDATE jobs SET state='queued',payload=?,input_hash=?,error=NULL WHERE id=?",
                    (encode(payload), digest(payload), jid))

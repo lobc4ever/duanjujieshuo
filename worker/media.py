@@ -9,6 +9,7 @@ from pathlib import Path
 from api.store import Problem, uid
 
 EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".webm", ".ts"}
+VOICE_EXTENSIONS = {".wav", ".flac", ".mp3", ".aac", ".m4a"}
 
 
 def candidates(source):
@@ -38,18 +39,23 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def probe(path):
-    tool = os.environ.get("DUANJU_FFPROBE") or shutil.which("ffprobe")
+def probe(path, kind):
+    tool = os.environ.get("DUANJU_FFPROBE") or os.environ.get("FFPROBE") or shutil.which("ffprobe")
     if not tool:
         raise Problem(422, "FFPROBE_MISSING")
     args = [tool, "-v", "error", "-protocol_whitelist", "file",
-            "-format_whitelist", "mov,matroska,webm,avi,mpegts", "-of", "json"]
+            "-format_whitelist", "mov,matroska,webm,avi,mpegts,wav,flac,mp3,aac", "-of", "json"]
     def read(options):
         res = subprocess.run([*args, *options, str(path)], capture_output=True, timeout=120)
         if res.returncode:
             raise Problem(422, "MEDIA_PROBE_FAILED", file=path.name)
         return json.loads(res.stdout)
     info = read(["-show_format", "-show_streams"])
+    if kind == "voice":
+        tracks = [s for s in info["streams"] if s["codec_type"] == "audio"]
+        if not tracks:
+            raise Problem(422, "AUDIO_STREAM_MISSING", file=path.name)
+        return dict(duration_ms=round(float(info["format"]["duration"]) * 1000), audio=tracks)
     videos = [s for s in info["streams"] if s["codec_type"] == "video"
               and not s.get("disposition", {}).get("attached_pic")]
     if not videos:
@@ -72,12 +78,16 @@ def import_local(ctx, payload):
     folder = ctx.root / "assets"
     folder.mkdir(parents=True, exist_ok=True)
     ready = ctx.artifacts()
-    for episode, source in enumerate(paths, 1):
-        aid = f"ep{episode:04d}"
+    media = [(f"ep{ep:04d}", "source", path, {"episode": ep}) for ep, path in enumerate(paths, 1)]
+    media.extend((key, "voice", Path(path), {}) for key, path in payload.get("voice_files", {}).items())
+    if payload.get("outro_path"):
+        media.append(("outro", "outro", Path(payload["outro_path"]), {}))
+    for index, (aid, kind, source, attrs) in enumerate(media, 1):
         existing = ready.get(aid)
         if existing and existing["ready"] and ctx.valid(existing):
             continue
-        if not source.is_absolute() or source.suffix.lower() not in EXTENSIONS or not source.is_file():
+        extensions = VOICE_EXTENSIONS if kind == "voice" else EXTENSIONS
+        if not source.is_absolute() or source.suffix.lower() not in extensions or not source.is_file():
             raise Problem(422, "SOURCE_FILE_UNAVAILABLE", path=str(source))
         tmp = folder / (uid() + ".part")
         try:
@@ -95,9 +105,9 @@ def import_local(ctx, payload):
                 tmp.unlink()
             else:
                 os.replace(tmp, target)
-            meta = dict(kind="source", episode=episode, name=source.name, bytes=target.stat().st_size,
-                        **probe(target))
-            ctx.publish(aid, target, fingerprint, meta, episode, len(paths))
+            meta = dict(kind=kind, name=source.name, bytes=target.stat().st_size, **attrs, **probe(target, kind))
+            unit = "episodes" if len(media) == len(paths) else "files"
+            ctx.publish(aid, target, fingerprint, meta, index, len(media), unit=unit)
         finally:
             tmp.unlink(missing_ok=True)
     return {"episodes": len(paths)}

@@ -16,24 +16,10 @@ from urllib.request import build_opener, ProxyHandler, Request
 http = build_opener(ProxyHandler({}))
 
 
-def render_contract_fixture(ctx, payload):
-    """Exercise plugin publication using a source copy, without invoking a renderer."""
-    draft = payload["draft"]
-    assert draft["revision"] == ctx.revision == 1 and draft["segments"][0]["text"] == ""
-    folder = ctx.root / "exports" / str(ctx.revision) / ctx.job_id
-    folder.mkdir(parents=True, exist_ok=True)
-    clip = draft["assets"][0]
-    shutil.copyfile(ctx.root / clip["path"], folder / "source.mp4")
-    (folder / "sample.srt").write_text("", encoding="utf-8")
-    (folder / "draft.json").write_text(json.dumps(draft), encoding="utf-8")
-    return dict(mp4=str(folder / "source.mp4"), srt=str(folder / "sample.srt"),
-                draft_json=str(folder / "draft.json"), measured_duration_ms=clip["duration_ms"])
-
-
 def run(root, port):
     state = root / "state"
     env = dict(os.environ, DUANJU_HOME=str(state), DUANJU_PORT=str(port))
-    env["PYTHONPATH"] = os.pathsep.join([str(root), str(Path(__file__).resolve().parent)])
+    env.pop("PYTHONPATH", None)
     origin = f"http://127.0.0.1:{port}"
 
     def command(*args, expected=0):
@@ -140,8 +126,9 @@ def run(root, port):
         with req(route + "/revisions/1") as res:
             assert json.load(res)["segments"][0]["text"] == ""
         pending = command("export", pid, "--rev", "1", "--wait", expected=3)
-        assert pending["job"]["revision"] == 1 and pending["job"]["error"]["code"] == "HANDLER_REQUIRED"
-        print("export pinned r1 while current r2; missing renderer -> needs_input")
+        assert pending["job"]["revision"] == 1 and pending["job"]["error"]["code"] == "RENDER_ERROR"
+        assert "132000..528000" in pending["job"]["error"]["message"]
+        print("export pinned r1 while current r2; 900 ms storyboard -> duration correction required")
         print(f"add r1, edit r2, stale -> 409; SSE after {status['event_watermark']} -> {ids}")
         stop()
         restarted = command("status", pid)
@@ -178,17 +165,6 @@ def run(root, port):
         selected = command("select", selection["project_id"], "--input", ordered, "--wait")
         assert selected["job_id"] == selection["job_id"] and selected["job"]["result"]["episodes"] == 1
         print("ambiguous directory -> needs_input; explicit selection resumed same job")
-        stop()
-        dist = root / "fixture-1.dist-info"
-        dist.mkdir()
-        (dist / "METADATA").write_text("Name: fixture\nVersion: 1\n", encoding="utf-8")
-        (dist / "entry_points.txt").write_text(
-            "[duanju.jobs.v1]\nexport = local_workflow:render_contract_fixture\n", encoding="utf-8")
-        result = command("retry", pending["job_id"], "--wait")["job"]
-        assert result["state"] == "succeeded" and result["result"]["revision"] == 1
-        registered = command("status", pid)["artifacts"]
-        assert {a["kind"] for a in registered if a["revision"] == 1} == {"mp4", "srt", "draft_json"}
-        print("test plugin resumed export r1; worker registered three files together; current draft r2")
     finally:
         if state.exists():
             stop()

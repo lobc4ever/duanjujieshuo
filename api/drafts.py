@@ -10,6 +10,18 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class Cue(Strict):
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    text: str = Field(min_length=1)
+
+
+class Box(Strict):
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    rect: list[float] = Field(min_length=4, max_length=4)
+
+
 class Segment(Strict):
     segment_id: str = Field(min_length=1, max_length=128)
     asset_id: str
@@ -19,6 +31,11 @@ class Segment(Strict):
     role: Literal["opening", "body", "cliffhanger"] = "body"
     text: str = ""
     event_ids: list[str] = Field(default_factory=list)
+    voice_asset_id: str | None = None
+    cues: list[Cue] = Field(default_factory=list)
+    boxes: list[Box] = Field(default_factory=list)
+    voice_gain_db: float = Field(default=0, ge=-90, le=30)
+    source_gain_db: float = Field(default=-30, ge=-90, le=12)
 
 
 class Operation(Strict):
@@ -60,7 +77,7 @@ def apply(draft, patch, assets):
 
     for op in patch.operations:
         if op.op == "add":
-            item = op.segment.model_dump()
+            item = op.segment.model_dump(exclude_none=True)
             if any(s["segment_id"] == item["segment_id"] for s in segments):
                 raise Problem(422, "DUPLICATE_SEGMENT", segment_id=item["segment_id"])
             segments.insert(len(segments) if op.before is None else index(op.before), item)
@@ -73,6 +90,9 @@ def apply(draft, patch, assets):
         elif op.op == "delete":
             segments.pop(i)
         elif op.op == "replace_text":
+            if segments[i]["text"] != op.text:
+                segments[i].pop("voice_asset_id", None)
+                segments[i].pop("cues", None)
             segments[i]["text"] = op.text
         elif op.op == "set_mode":
             segments[i]["mode"] = op.mode

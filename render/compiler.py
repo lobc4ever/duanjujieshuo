@@ -84,19 +84,23 @@ def load_result(folder, key, plan):
                 draft_json=str(folder/"draft.json"), **qc)
 
 
-def render_snapshot(snapshot, *, project_root, output_root, revision, preview=False):
+def render_snapshot(snapshot, *, project_root, output_root, revision, preview=False, publish_to=None):
     """Accept a decoded v1 dict. Return only after all three files are ready for indexing."""
     plan = Timeline(snapshot, project_root, revision, preview)
     build = execute([binary("ffmpeg"), "-version"]).splitlines()[0]
     identity = dict(snapshot=plan.draft, preview=preview, compiler=COMPILER_VERSION, ffmpeg=build)
     key = hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True,
                                     separators=(",", ":")).encode()).hexdigest()
-    parent = Path(output_root).resolve() / str(revision)
+    folder = Path(output_root).resolve() / str(revision) / (("preview-" if preview else "export-") + key)
+    if publish_to is not None:
+        folder = Path(publish_to).resolve()
+        folder.relative_to(Path(output_root).resolve() / str(revision))
+    parent = folder.parent
     parent.mkdir(parents=True, exist_ok=True)
-    folder = parent / (("preview-" if preview else "export-") + key)
     if folder.exists():
         return load_result(folder, key, plan)
-    with tempfile.TemporaryDirectory(dir=parent, prefix=".working-") as tmp:
+    # Same volume for atomic rename; keep FFmpeg scratch paths short on Windows.
+    with tempfile.TemporaryDirectory(dir=output_root, prefix=".working-") as tmp:
         work = Path(tmp)
         bundle = work / "bundle"
         bundle.mkdir()

@@ -51,6 +51,37 @@ def expect_error(call, text):
         raise AssertionError(f"Expected {text}")
 
 
+def verify_captions(segments, out, subtitle_path):
+    # Read the external SRT independently and detect the two burnt-in transitions of
+    # every sentence, including the last. The background of this fixture is static.
+    captions = Path(subtitle_path).read_text(encoding="utf-8").strip().split("\n\n")
+    offset = 0
+    index = 0
+    max_error = 0
+    for seg in segments:
+        for cue in seg.get("cues", []):
+            start, end = [final_ms(offset+cue[k]) for k in ("start_ms", "end_ms")]
+            lines = captions[index].splitlines()
+            checked(lines == [str(index+1), f"{srt_stamp(start)} --> {srt_stamp(end)}", cue["text"]], "SRT content")
+            for boundary, entering in ((start, True), (end, False)):
+                # Find the first frame with the new subtitle state. Use a reference
+                # in the same mask interval so the measurement isolates glyphs.
+                anchor = frame(out, (boundary + (-240 if entering else 240))/1000)
+                nearby = range(math.floor(boundary/40)-2, math.ceil(boundary/40)+3)
+                def has_text(i):
+                    pixels = frame(out, i/25)
+                    return sum(abs(a-b) > 32 for a, b in zip(anchor, pixels)) > 30
+                switch = next(i for i in nearby if has_text(i) == entering)
+                error = abs(switch*40 - boundary)
+                checked(error <= 40, f"Cue {index+1} boundary {boundary}: burnt at {switch*40}")
+                max_error = max(max_error, error)
+            index += 1
+        offset += seg["source_out_ms"] - seg["source_in_ms"]
+
+    checked(index == len(captions), "Unexpected SRT cues")
+    return max_error
+
+
 def verify(root):
     raw = json.loads((root/"storyboard.json").read_text(encoding="utf-8"))
     exports = root/"exports"
@@ -93,31 +124,7 @@ def verify(root):
             f"Pitch/tail audio: {opening_hz}, {outro_hz}, {peak}")
     checked(max(frame(out, 299.96)) > 60, "Final video frame missing")
 
-    # Read the external SRT independently and detect the two burnt-in transitions of
-    # every sentence, including the last. The background of this fixture is static.
-    captions = Path(main["srt"]).read_text(encoding="utf-8").strip().split("\n\n")
-    offset = 0
-    index = 0
-    max_error = 0
-    for seg in raw["segments"]:
-        for cue in seg.get("cues", []):
-            start, end = [final_ms(offset+cue[k]) for k in ("start_ms", "end_ms")]
-            lines = captions[index].splitlines()
-            checked(lines == [str(index+1), f"{srt_stamp(start)} --> {srt_stamp(end)}", cue["text"]], "SRT content")
-            for boundary, entering in ((start, True), (end, False)):
-                # Find the first frame with the new subtitle state. Use a reference
-                # in the same mask interval so the measurement isolates glyphs.
-                anchor = frame(out, (boundary + (-240 if entering else 240))/1000)
-                nearby = range(math.floor(boundary/40)-2, math.ceil(boundary/40)+3)
-                def has_text(i):
-                    pixels = frame(out, i/25)
-                    return sum(abs(a-b) > 32 for a, b in zip(anchor, pixels)) > 30
-                switch = next(i for i in nearby if has_text(i) == entering)
-                error = abs(switch*40 - boundary)
-                checked(error <= 40, f"Cue {index+1} boundary {boundary}: burnt at {switch*40}")
-                max_error = max(max_error, error)
-            index += 1
-        offset += seg["source_out_ms"] - seg["source_in_ms"]
+    max_error = verify_captions(raw["segments"], out, main["srt"])
 
     boundary = copy.deepcopy(raw)
     boundary.update(bgm=None, outro=None, revision=8)

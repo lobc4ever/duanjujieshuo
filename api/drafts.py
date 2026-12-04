@@ -97,6 +97,8 @@ def apply(draft, patch, assets, outros=()):
             continue
         if op.op == "add":
             item = op.segment.model_dump(exclude_none=True)
+            if updated.get("generation"):
+                item["text_origin"] = "manual"
             if any(s["segment_id"] == item["segment_id"] for s in segments):
                 raise Problem(422, "DUPLICATE_SEGMENT", segment_id=item["segment_id"])
             segments.insert(len(segments) if op.before is None else index(op.before), item)
@@ -112,14 +114,23 @@ def apply(draft, patch, assets, outros=()):
             if segments[i]["text"] != op.text:
                 segments[i].pop("voice_asset_id", None)
                 segments[i].pop("cues", None)
+                segments[i].pop("voice_duration_ms", None)
+                segments[i]["text_origin"] = "manual"
             segments[i]["text"] = op.text
         elif op.op == "set_mode":
             segments[i]["mode"] = op.mode
         elif op.op == "set_boxes":
             segments[i]["boxes"] = [box.model_dump() for box in op.boxes]
+            if updated.get("generation"):
+                segments[i]["manual_boxes"] = True
         else:
             item = segments[i]
-            if "boxes" in item:
+            if updated.get("generation") and not item.get("manual_boxes"):
+                from analysis.events import segment_boxes_for_interval
+                item["boxes"] = segment_boxes_for_interval(
+                    updated["generation"]["evidence"].get("subtitle_tracks", []),
+                    op.asset_id, op.source_in_ms, op.source_out_ms)
+            elif "boxes" in item:
                 boxes = []
                 if item["asset_id"] == op.asset_id:
                     old_in = item["source_in_ms"]

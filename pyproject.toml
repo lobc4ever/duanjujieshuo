@@ -27,10 +27,13 @@ export = "worker.export:render_job"
 analyze = "analysis.job:analyze_job"
 mix_preview = "worker.export:render_job"
 segment_preview = "worker.export:render_job"
+compose = "timeline.jobs:voice_job"
+voice = "timeline.jobs:voice_job"
 
 [tool.setuptools]
-packages = ["cli", "api", "worker", "analysis", "render", "render.fixtures"]
+packages = ["cli", "api", "worker", "analysis", "render", "render.fixtures", "timeline"]
 
 [tool.setuptools.package-data]
 "render.fixtures" = ["storyboard.json", "speak.ps1"]
 "api" = ["static/music.html", "static/music.css", "static/music.js", "static/workbench/*"]
+"timeline" = ["speak.ps1"]

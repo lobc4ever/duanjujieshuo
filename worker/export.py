@@ -7,6 +7,11 @@ from worker import PREVIEW_JOBS
 def render_job(ctx, payload):
     draft = payload["draft"]
     preview = ctx.kind in PREVIEW_JOBS
+    if ctx.kind != "segment_preview" and draft.get("generation"):
+        from timeline.diagnostics import diagnose
+        report = diagnose(draft)
+        if not report["exportable"]:
+            raise Problem(422, "DRAFT_NOT_EXPORTABLE", diagnostics=report)
     assets = {a["id"]: a for a in draft["assets"]}
     sources = [a for a in assets.values() if a.get("kind", "source") == "source"]
     if not sources:

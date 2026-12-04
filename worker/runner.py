@@ -164,6 +164,9 @@ def run_one(ctx, payload, registry):
     if state == "succeeded" and ctx.kind == "import" and payload.get("auto_analyze"):
         from analysis.vision import start_analysis
         start_analysis(ctx.project_id, payload.get("analysis_options") or {})
+    if state == "succeeded" and ctx.kind == "analyze":
+        from timeline.jobs import maybe_auto_compose
+        maybe_auto_compose(ctx.project_id)
 
 
 def audit():

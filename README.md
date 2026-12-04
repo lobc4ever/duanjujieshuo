@@ -1,5 +1,7 @@
 # 短剧解说 · 本地项目服务
 
+Windows v1 发行包内含 Python、CLI 和静态工作台。解压后运行 `setup.cmd` 安装锁定组件，再用 `duanju.exe doctor` 检查模型、配音和渲染环境。[安装与运行说明](windows/README.md)
+
 自动建稿、三种预设/自定义风格、逐句中文配音和超长诊断见 [自动分镜与配音接口](docs/storytelling.md)。`duanju draft --auto` 在读帧回传完成后编排；人工改词只重建相关语音，指定版本导出保持不变。
 
 在 Windows 的 Python 3.11+ 环境中运行。将同一发行构建的 FFmpeg 和 ffprobe 放入 PATH，或用 FFMPEG 与 FFPROBE 指定路径（DUANJU_FFPROBE 优先）。导出使用 libx264、AAC、libass 和本机中文字体，已验证 FFmpeg 9.0.2 full build。以下命令在仓库根目录的 PowerShell 中执行。

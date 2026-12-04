@@ -9,7 +9,8 @@ from importlib.metadata import entry_points
 from pathlib import Path
 
 from api.store import (Problem, artifact_rows, encode, event, home, tx, uid)
-from worker.media import candidates, import_local, sha
+from worker import PREVIEW_JOBS
+from worker.media import candidates, import_local, import_outro, sha
 
 LEASE_SECONDS = 20
 
@@ -102,7 +103,7 @@ def claim():
 
 
 def render_files(ctx, result):
-    preview = ctx.kind == "mix_preview"
+    preview = ctx.kind in PREVIEW_JOBS
     folder = ctx.root / ("previews" if preview else "exports") / str(ctx.revision) / ctx.job_id
     if type(result["measured_duration_ms"]) is not int or result["measured_duration_ms"] <= 0:
         raise ValueError("Renderer must return measured_duration_ms")
@@ -115,7 +116,7 @@ def render_files(ctx, result):
             raise ValueError(f"Invalid renderer output: {kind}")
         seen.add(path)
         result[kind] = path.relative_to(ctx.root).as_posix()
-        files.append(("mix_preview" if preview else kind, path, sha(path)))
+        files.append((ctx.kind if preview else kind, path, sha(path)))
     result["revision"] = ctx.revision
     return files
 
@@ -130,11 +131,13 @@ def run_one(ctx, payload, registry):
     try:
         if ctx.kind == "import":
             result = import_local(ctx, payload)
+        elif ctx.kind == "outro":
+            result = import_outro(ctx, payload)
         elif ctx.kind in registry:
             result = registry[ctx.kind].load()(ctx, payload)
         else:
             raise Problem(422, "HANDLER_REQUIRED", handler=ctx.kind)
-        if ctx.kind in {"export", "mix_preview"}:
+        if ctx.kind == "export" or ctx.kind in PREVIEW_JOBS:
             files = render_files(ctx, result)
         encode(result)
     except Problem as exc:

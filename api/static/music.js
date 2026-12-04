@@ -280,6 +280,7 @@ $("player").onerror = () => resetPlayer("无法播放，试着重新生成试听
 
 async function start() {
   if (pid) $("back").href += "?project=" + encodeURIComponent(pid);
+  if (window.parent !== window) $("back").hidden = true;
   const ticket = location.hash.slice(1);
   if (ticket) {
     history.replaceState(null, "", location.pathname + location.search);

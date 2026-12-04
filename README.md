@@ -108,6 +108,8 @@ python -m render.fixtures.generate demo --speech
 python tests/export_revision.py demo cli-review
 ~~~
 
+在已安装当前项目的环境中执行 `python tests/music_workflow.py music-review`。脚本生成四类可公开复现的合成音轨，验证入库重启恢复、试听 Range、换曲与无配乐、版本冲突、短曲循环、旁白与 BGM 电平差、原声对白避让、尾帧保声与试听及导出的 AAC 一致性。
+
 ### 剧情分析、调用方读帧与证据回看（analysis/）
 
 工作进程通过 `duanju.jobs.v1` 注册 `analyze = "analysis.job:analyze_job"`。分析阶段在本地生成旋转与 SAR 校正后的无黑边代理、16 kHz 单声道音轨和有理数 `ProxyTimeMap`（支持变帧率、非零首帧 PTS 及旋转素材），完成镜头切分（首/中/尾帧与动作剧变补帧）、静音分块与重叠去重中文 ASR（`faster-whisper`）、PP-OCRv4 中文 OCR（`rapidocr-onnxruntime`）、台标排除与切镜终止的字幕框轨迹（归一化可见源坐标，支持双行与换位），以及跨模态事件与精彩点索引。**服务端不启动任何视觉推理模型**，`vision_inference_requests` 恒为 `0`，视觉理解由发起 CLI 的智能体在当前会话直接看本地帧图片并回传。
@@ -135,4 +137,13 @@ duanju evidence PROJECT --json
 | GET /projects/{id}/analysis/frames/{fid} | 按会话认证返回抽帧 JPEG，`/workbench` 支持叠框预览及点击精彩点跳转回看原片 |
 
 运行 `pytest tests/test_analysis_vision.py -v` 可完整复现变帧率/旋转/非零起点映射、静音分块去重、双行字幕框与台标排除、真实中文姓名 ASR/OCR、外批帧/旧指纹拒收、断点重领、幂等与冲突校验。
-在已安装当前项目的环境中执行 `python tests/music_workflow.py music-review`。脚本生成四类可公开复现的合成音轨，验证入库重启恢复、试听 Range、换曲与无配乐、版本冲突、短曲循环、旁白与 BGM 电平差、原声对白避让、尾帧保声与试听及导出的 AAC 一致性。
+
+### 本地工作台
+
+在浏览器打开 `duanju draft --input request.json --json` 返回的 `workbench_url`。已有项目可用 `duanju open PROJECT --json` 获取新链接。工作台使用同一个本地服务、分镜版本与任务队列。连接中断后会继续读取事件，刷新页面会恢复当前项目和本标签页的未保存修改。
+
+在分镜页调整顺序、切点、播放模式和文案。在配音字幕页可回看、绘制或调整遮罩并生成分段试听。修改解说词后，原配音及字幕需要重新生成。配乐尾帧页可选择已导入的尾帧并使用四类曲库。页首的「保存编辑」提交分镜及尾帧改动，曲库内的选曲操作直接生成新版本。发生并发冲突时可复制本地操作并加载最新版本。
+
+发布包内包含工作台静态资源。修改前端后，在 `web/` 内运行 `npm ci` 和 `npm run build`，一并提交更新后的 `api/static/workbench/`。安装 wheel 后可直接打开工作台。
+
+浏览器验收使用安装后的 `duanju`、FFmpeg、FFprobe 和 Chromium。运行 `npx playwright install chromium` 后，在 `web/` 执行 `npm run test:workbench`。也可通过 `DUANJU_BROWSER` 使用已安装的 Edge，通过 `DUANJU_SCREENSHOTS` 输出验收截图。脚本自行启动临时项目服务，使用合成媒体覆盖 SSE、回源、并发冲突、遮罩、试听、换曲、指定版本导出和浏览器重试。

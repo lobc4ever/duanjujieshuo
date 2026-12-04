@@ -65,6 +65,7 @@ class SelectMusic(Strict):
 
 class Preview(Strict):
     revision: int = Field(ge=0)
+    segments: list[str] | None = Field(default=None, min_length=1, max_length=2)
 
 
 def track_view(row):
@@ -286,9 +287,18 @@ def preview(pid: str, request: Preview):
         draft = revision(db, pid, request.revision)
         if not draft["segments"]:
             raise Problem(422, "EMPTY_DRAFT")
+        kind = "mix_preview"
+        if request.segments is not None:
+            ids = [item["segment_id"] for item in draft["segments"]]
+            start = ids.index(request.segments[0]) if request.segments[0] in ids else len(ids)
+            end = start + len(request.segments)
+            if request.segments != ids[start:end]:
+                raise Problem(422, "PREVIEW_SEGMENTS_NOT_ADJACENT")
+            draft.update(segments=draft["segments"][start:end], outro=None, bgm=None)
+            kind = "segment_preview"
         payload = dict(schema_version=1, draft=draft, revision=request.revision, render_params={})
-        active = db.execute("""SELECT id FROM jobs WHERE project=? AND kind='mix_preview'
+        active = db.execute("""SELECT id FROM jobs WHERE project=? AND kind=?
                             AND input_hash=? AND state IN ('queued','running','succeeded')
-                            ORDER BY rowid DESC LIMIT 1""", (pid, digest(payload))).fetchone()
-        job_id = active["id"] if active else enqueue(db, pid, "mix_preview", request.revision, payload)
+                            ORDER BY rowid DESC LIMIT 1""", (pid, kind, digest(payload))).fetchone()
+        job_id = active["id"] if active else enqueue(db, pid, kind, request.revision, payload)
     return {"job_id": job_id, "revision": request.revision}

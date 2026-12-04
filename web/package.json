@@ -1,0 +1,20 @@
+{
+  "name": "duanju-workbench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "test:workbench": "node tests/workbench.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.27.3",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3"
+  }
+}

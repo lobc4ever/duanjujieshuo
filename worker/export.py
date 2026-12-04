@@ -1,23 +1,24 @@
 """Translate the immutable service revision into the renderer v1 input."""
 from api.store import Problem
 from render import RenderError, render_snapshot
+from worker import PREVIEW_JOBS
 
 
 def render_job(ctx, payload):
     draft = payload["draft"]
-    if draft.get("generation"):
+    preview = ctx.kind in PREVIEW_JOBS
+    if ctx.kind != "segment_preview" and draft.get("generation"):
         from timeline.diagnostics import diagnose
         report = diagnose(draft)
         if not report["exportable"]:
             raise Problem(422, "DRAFT_NOT_EXPORTABLE", diagnostics=report)
-    preview = ctx.kind == "mix_preview"
     assets = {a["id"]: a for a in draft["assets"]}
     sources = [a for a in assets.values() if a.get("kind", "source") == "source"]
     if not sources:
         raise Problem(422, "NO_SOURCE_ASSETS")
     config = draft["config"].copy()
     outro_requested = config.pop("outro_path", None)
-    if outro_requested and not draft.get("outro"):
+    if outro_requested and "outro" not in draft:
         raise Problem(422, "OUTRO_NOT_IN_REVISION")
     if payload.get("music_revision") and payload["music_revision"] != draft.get("music_revision"):
         raise Problem(422, "MUSIC_REVISION_NOT_IN_DRAFT")
@@ -38,7 +39,9 @@ def render_job(ctx, payload):
         if preview:
             result.pop("srt")
             result.pop("draft_json")
-            result["preview_url"] = f"/projects/{ctx.project_id}/artifacts/{ctx.job_id}-mix_preview"
+            result["preview_url"] = f"/projects/{ctx.project_id}/artifacts/{ctx.job_id}-{ctx.kind}"
+            if ctx.kind == "segment_preview":
+                result["segments"] = [segment["segment_id"] for segment in draft["segments"]]
         return result
     except RenderError as exc:
         raise Problem(422, "RENDER_ERROR", message=str(exc)) from exc

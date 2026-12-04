@@ -111,3 +111,12 @@ def import_local(ctx, payload):
         finally:
             tmp.unlink(missing_ok=True)
     return {"episodes": len(paths)}
+
+
+def import_outro(ctx, payload):
+    path = ctx.root / payload["path"]
+    if not path.is_file() or sha(path) != payload["sha256"]:
+        raise Problem(422, "OUTRO_UPLOAD_MISSING")
+    meta = dict(kind="outro", name=payload["name"], bytes=payload["bytes"], **probe(path, "outro"))
+    ctx.publish(payload["asset_id"], path, payload["sha256"], meta, 1, 1, unit="files")
+    return {"asset_id": payload["asset_id"]}

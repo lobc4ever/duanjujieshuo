@@ -28,9 +28,8 @@ def execute(command, cwd=None):
 
 
 def binary(name):
-    if name == "ffprobe" and os.getenv("DUANJU_FFPROBE"):
-        return os.environ["DUANJU_FFPROBE"]
-    return os.getenv(name.upper()) or name
+    variable = name.upper()
+    return os.getenv("DUANJU_" + variable) or os.getenv(variable) or name
 
 
 def ffmpeg(args, cwd=None):

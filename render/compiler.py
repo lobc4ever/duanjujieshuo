@@ -10,10 +10,10 @@ from .mix import duck_graph, music_bed, music_gain
 from .picture import render_cut
 from .timeline import Timeline, final_ms, require, srt
 
-COMPILER_VERSION = "1.0.1"
+COMPILER_VERSION = "1.1.0"
 
 
-def check_movie(plan, path):
+def check_movie(plan, path, preview=False):
     info = probe(path)
     video, audio = stream(info, "video"), stream(info, "audio")
     require(video and audio and video["codec_name"] == "h264" and audio["codec_name"] == "aac",
@@ -21,7 +21,9 @@ def check_movie(plan, path):
     require(Fraction(video["avg_frame_rate"]) == plan.fps and
             (video["width"], video["height"]) == plan.size, "Wrong frame rate or canvas")
     duration = Fraction(info["format"]["duration"])
-    require(120 <= duration <= 480, f"Measured MP4 outside 120..480 s: {float(duration)}")
+    minimum = Fraction(1, plan.fps) if preview else 120
+    require(minimum <= duration <= 480,
+            f"Measured MP4 outside {minimum}..480 s: {float(duration)}")
     tolerance = Fraction(1, plan.fps)
     target = Fraction(plan.joined, 1100)
     ends = []
@@ -71,17 +73,17 @@ def encode(plan, work, target):
     return gain
 
 
-def load_result(folder, key, plan):
+def load_result(folder, key, plan, preview):
     draft = json.loads((folder / "draft.json").read_text(encoding="utf-8"))
     release = draft.pop("release")
     require(draft == plan.draft and release["input_hash"] == key, "Published draft differs from snapshot")
     for name in ("movie.mp4", "narration.srt"):
         require(digest(folder / name) == release["sha256"][name], f"Damaged published {name}")
     require((folder/"narration.srt").read_bytes() == srt(plan).encode("utf-8"), "Published cues differ")
-    qc = check_movie(plan, folder/"movie.mp4")
+    qc = check_movie(plan, folder/"movie.mp4", preview)
     require(qc == release["qc"], "Published QC differs from media")
     return dict(revision=plan.rev, mp4=str(folder/"movie.mp4"), srt=str(folder/"narration.srt"),
-                draft_json=str(folder/"draft.json"), **qc)
+                draft_json=str(folder/"draft.json"), bgm_applied_gain_db=release["bgm_applied_gain_db"], **qc)
 
 
 def render_snapshot(snapshot, *, project_root, output_root, revision, preview=False, publish_to=None):
@@ -98,7 +100,7 @@ def render_snapshot(snapshot, *, project_root, output_root, revision, preview=Fa
     parent = folder.parent
     parent.mkdir(parents=True, exist_ok=True)
     if folder.exists():
-        return load_result(folder, key, plan)
+        return load_result(folder, key, plan, preview)
     # Same volume for atomic rename; keep FFmpeg scratch paths short on Windows.
     with tempfile.TemporaryDirectory(dir=output_root, prefix=".working-") as tmp:
         work = Path(tmp)
@@ -106,7 +108,7 @@ def render_snapshot(snapshot, *, project_root, output_root, revision, preview=Fa
         bundle.mkdir()
         movie = bundle / "movie.mp4"
         gain = encode(plan, work, movie)
-        qc = check_movie(plan, movie)
+        qc = check_movie(plan, movie, preview)
         (bundle/"narration.srt").write_bytes(srt(plan).encode("utf-8"))
         for name, path in plan.paths.items():
             require(digest(path) == plan.draft["assets"][name]["sha256"], f"Asset changed during render: {name}")
@@ -118,4 +120,4 @@ def render_snapshot(snapshot, *, project_root, output_root, revision, preview=Fa
         except OSError:
             if not folder.is_dir():
                 raise
-    return load_result(folder, key, plan)
+    return load_result(folder, key, plan, preview)

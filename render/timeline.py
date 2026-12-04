@@ -110,15 +110,20 @@ class Timeline:
         if outro:
             require(outro.get("audio", "keep") in ("keep", "mute"), "Invalid outro audio policy")
             self.cut(outro, "outro", "outro")
-        if not 132000 <= self.joined <= 528000:
-            change = max(132000 - self.joined, self.joined - 528000)
-            raise RenderError(f"Joined {self.joined} ms outside 132000..528000; adjust {change} ms "
+        minimum = math.ceil(1100 / self.fps) if preview else 132000
+        if not minimum <= self.joined <= 528000:
+            change = max(minimum - self.joined, self.joined - 528000)
+            raise RenderError(f"Joined {self.joined} ms outside {minimum}..528000; adjust {change} ms "
                               f"across {', '.join(c.id for c in self.cuts)}")
         self.music = d.get("bgm")
         if self.music:
             m = self.music
             length = duration_ms(self.asset(m["asset_id"], "bgm", "audio"), "audio")
-            integer(m.setdefault("offset_ms", 0), "bgm.offset_ms", high=length-1)
+            loop_start = integer(m.get("loop_start_ms", 0), "bgm.loop_start_ms", high=length-1)
+            # The browser audition can differ from source metadata by an encoder frame.
+            loop_end = min(length, integer(m.get("loop_end_ms", length), "bgm.loop_end_ms", low=loop_start+1))
+            self.music_loop = loop_start, loop_end
+            integer(m.setdefault("offset_ms", loop_start), "bgm.offset_ms", low=loop_start, high=loop_end-1)
             integer(m.setdefault("fade_in_ms", 350), "fade_in_ms")
             integer(m.setdefault("fade_out_ms", 600), "fade_out_ms")
             integer(m.setdefault("crossfade_ms", 100), "crossfade_ms", high=5000)

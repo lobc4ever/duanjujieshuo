@@ -1,0 +1,85 @@
+:root {
+  color: #182828;
+  background: #f3f6f4;
+  font: 15px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  --accent: #006d61;
+  --line: #d1ddd8;
+  --quiet: #49605a;
+}
+
+* { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+[hidden] { display: none !important; }
+.bar { background: #152b29; color: #e8f5ef; }
+.bar-inner, main { max-width: 1340px; margin: auto; padding-inline: clamp(16px, 4vw, 54px); }
+.bar-inner { display: flex; justify-content: space-between; gap: 1em; padding-block: 15px; }
+.bar a { color: inherit; text-decoration: none; }
+.bar a:hover { text-decoration: underline; }
+#revision { color: #b4d7ca; font-variant-numeric: tabular-nums; }
+main { padding-block: clamp(22px, 4vw, 46px); }
+.heading, .section-heading, .preview-heading {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+}
+.heading { margin-bottom: 30px; }
+h1 { font-size: clamp(26px, 4vw, 40px); line-height: 1.15; letter-spacing: -.03em; margin-bottom: 8px; }
+h2 { font-size: 20px; line-height: 1.35; }
+h3 { font-size: 16px; }
+#selection, .status, .empty, .measure { color: var(--quiet); }
+.section-heading { min-height: 40px; margin-bottom: 12px; }
+.columns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.column, .mix-controls, .preview {
+  background: #fff; border: 1px solid var(--line); border-radius: 14px;
+}
+.column { padding: 15px; min-height: 156px; }
+.column h3 { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 10px; }
+.column .count { color: var(--quiet); font-weight: normal; font-size: 13px; }
+.import { width: 100%; border-style: dashed; background: #eff8f3; color: #1d554c; margin-bottom: 6px; }
+.column.dragging { outline: 2px solid var(--accent); background: #e7f5ee; }
+.track { border-top: 1px solid #e0e9e4; padding-block: 10px; }
+.track:last-child { padding-bottom: 0; }
+.track strong, #audition-name { overflow-wrap: anywhere; display: block; }
+.measure { display: block; font-size: 12px; margin-bottom: 6px; }
+.track-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.track-actions button { padding: 3px 9px; font-size: 13px; }
+.empty { padding-top: 11px; font-size: 13px; }
+.audition { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.audition audio { width: clamp(190px, 37vw, 270px); max-width: 100%; height: 34px; }
+.status { min-height: 24px; padding-top: 5px; overflow-wrap: anywhere; font-size: 13px; }
+.status[data-error="true"] { color: #a12727; }
+.mix { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; align-items: start; }
+.mix-controls, .preview { padding: 18px; }
+fieldset { padding: 0; margin: 12px 0 0; min-width: 0; border: 0; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fields label { min-width: 0; }
+.fields input, .fields select { width: 100%; margin-top: 4px; }
+button, select, input { font: inherit; }
+button, select, input:not([type="checkbox"]) {
+  padding: 7px 10px; border: 1px solid #bacbc3; border-radius: 7px; background: white; color: inherit;
+}
+button { cursor: pointer; }
+button:disabled { opacity: .52; cursor: default; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+.primary { color: white; background: var(--accent); border-color: var(--accent); }
+:focus-visible { outline: 3px solid #23887d; outline-offset: 2px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+details { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 10px; }
+summary { cursor: pointer; }
+.settings { margin-block: 10px; }
+.check { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; }
+.preview h3 small { color: var(--quiet); margin-left: 5px; font-variant-numeric: tabular-nums; }
+.screen {
+  display: grid; place-items: center; min-height: 140px; background: #152b29; color: #dae9e2;
+  border-radius: 8px; margin-top: 12px; overflow: hidden;
+}
+.screen p { max-width: 100%; padding: 14px; overflow-wrap: anywhere; }
+.screen video { width: 100%; max-height: 52vh; }
+
+@media (max-width: 900px) {
+  .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .mix { grid-template-columns: 1fr; }
+}
+@media (max-width: 390px) {
+  .fields, .columns { grid-template-columns: 1fr; }
+}

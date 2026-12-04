@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>配乐与混音 · 短剧解说</title>
+  <link rel="stylesheet" href="/workbench/music.css">
+  <script src="/workbench/music.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner"><a id="back" href="/workbench">短剧解说 / 素材回看</a><span id="revision"></span></div>
+  </header>
+  <main>
+    <div class="heading">
+      <div><h1>配乐与混音</h1><p id="selection">正在读取项目…</p></div>
+      <button id="refresh" type="button">刷新项目</button>
+    </div>
+    <section aria-labelledby="library-title">
+      <div class="section-heading">
+        <h2 id="library-title">曲库</h2>
+        <div class="audition" hidden id="audition">
+          <span id="audition-name"></span><audio controls preload="none" aria-label="单曲试听"></audio>
+        </div>
+      </div>
+      <div class="columns" id="columns" aria-label="四类配乐"></div>
+      <p id="library-status" class="status" role="status"></p>
+    </section>
+    <section aria-labelledby="mix-title" class="mix">
+      <div class="mix-controls">
+        <h2 id="mix-title">项目混音</h2>
+        <fieldset id="project-controls" disabled>
+          <div class="fields">
+            <label>指定分类 <select id="category"><option value="">按项目设定或情绪</option></select></label>
+            <label>主线情绪 <input id="mood" list="moods" maxlength="80" placeholder="例如 轻松"></label>
+            <datalist id="moods"><option value="热血"><option value="轻松"><option value="伤感"><option value="振奋"></datalist>
+          </div>
+          <div class="actions">
+            <button type="button" id="auto" class="primary">自动选曲</button>
+            <button type="button" id="next">换一首</button>
+            <button type="button" id="none">无配乐</button>
+          </div>
+          <details>
+            <summary>调音参数</summary>
+            <div class="fields settings">
+              <label>音乐增益（dB） <input id="gain_db" type="number" min="-90" max="30" step="0.1" value="0"></label>
+              <label>曲内起点（ms） <input id="offset_ms" type="number" min="0" placeholder="可用区间起点"></label>
+              <label>铺乐时间（ms） <input id="start_ms" type="number" min="0" placeholder="首个解说段"></label>
+              <label>循环交叉淡化（ms） <input id="crossfade_ms" type="number" min="0" max="5000" value="100"></label>
+              <label>淡入（ms） <input id="fade_in_ms" type="number" min="0" max="60000" value="350"></label>
+              <label>淡出（ms） <input id="fade_out_ms" type="number" min="0" max="60000" value="600"></label>
+              <label>避让压缩比 <input id="duck_ratio" type="number" min="1" max="20" step="0.1" value="2"></label>
+              <label>避让触发阈值 <input id="duck_threshold" type="number" min="0.001" max="1" step="0.001" value="0.125"></label>
+            </div>
+            <label class="check"><input id="auto_level" type="checkbox" checked> 自动校准旁白与配乐的响度差</label>
+            <button type="button" id="save">保存调音</button>
+          </details>
+        </fieldset>
+        <p id="mix-status" class="status" role="status"></p>
+      </div>
+      <div class="preview">
+        <div class="preview-heading"><h3>成片试听 <small>1.10×</small></h3><button id="preview" type="button" disabled>生成试听</button></div>
+        <div class="screen">
+          <p id="preview-status" role="status">保存配乐后可试听完整混音。</p>
+          <video id="player" controls playsinline preload="metadata" aria-label="含尾帧的成片混音" hidden></video>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -70,10 +70,10 @@ def load_json(path):
 def parser():
     p = argparse.ArgumentParser(prog="duanju")
     sub = p.add_subparsers(dest="command", required=True)
-    for name in ("draft", "status", "edit", "export", "select", "retry", "analyze", "evidence", "serve", "stop"):
+    for name in ("draft", "status", "open", "edit", "export", "select", "retry", "analyze", "evidence", "serve", "stop"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--json", action="store_true", help="compact UTF-8 JSON")
-        if name in {"status", "edit", "export", "select", "analyze", "evidence"}:
+        if name in {"status", "open", "edit", "export", "select", "analyze", "evidence"}:
             cmd.add_argument("project_id")
         if name in {"draft", "select"}:
             cmd.add_argument("--input", required=True)
@@ -164,6 +164,8 @@ def execute(args):
         route = f"/projects/{args.project_id}"
         if args.command == "status":
             return api("GET", route), 0
+        if args.command == "open":
+            return api("POST", route + "/workbench"), 0
         if args.command == "evidence":
             return api("GET", route + "/analysis/evidence"), 0
         if args.command == "analyze":

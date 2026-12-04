@@ -26,10 +26,11 @@ duanju = "cli.main:main"
 export = "worker.export:render_job"
 analyze = "analysis.job:analyze_job"
 mix_preview = "worker.export:render_job"
+segment_preview = "worker.export:render_job"
 
 [tool.setuptools]
 packages = ["cli", "api", "worker", "analysis", "render", "render.fixtures"]
 
 [tool.setuptools.package-data]
 "render.fixtures" = ["storyboard.json", "speak.ps1"]
-"api" = ["static/music.html", "static/music.css", "static/music.js"]
+"api" = ["static/music.html", "static/music.css", "static/music.js", "static/workbench/*"]
